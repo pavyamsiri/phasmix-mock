@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import combinations
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 import numpy as np
@@ -21,6 +22,7 @@ from phasmock.coordinates import ActionAngle, Points, ZVz
 from phasmock.models.grid import ModelGrid
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from typing import Final
 
     from optype import numpy as onp
@@ -96,37 +98,153 @@ class AlinderSpiral:
             The perturbation.
 
         """
-        phase = self._spiral_phase(radius)
-        flattening = special.expit((radius - self.rho) / self.flattening_strength)
-        return 1.0 + self.alpha * flattening * np.cos(self.winding * angle - phase - self.theta0)
+        phase = _spiral_phase(self, radius)
+        return 1.0 + _amplitude_at_radius(self, radius) * np.cos(self.winding * angle - phase - self.theta0)
 
     @property
     def upper_bound(self) -> float:
         """float: The upper modulation bound."""
         return 1.0 + self.alpha
 
-    def _spiral_phase(self, radius: onp.Array1D[np.float64]) -> onp.Array1D[np.float64]:
-        """Compute the phase angle of the spiral phi_s(r).
+
+def _amplitude_at_radius(arm: AlinderSpiral, radius: onp.Array1D[np.float64]) -> onp.Array1D[np.float64]:
+    """Evaluate the modulation amplitude after radial flattening.
+
+    Parameters
+    ----------
+    arm : AlinderSpiral
+        The arm whose amplitude is being evaluated.
+    radius : Array1D[f64]
+        The phase radii.
+
+    Returns
+    -------
+    amplitude : Array1D[f64]
+        The modulation amplitude at each radius.
+
+    """
+    return arm.alpha * special.expit((radius - arm.rho) / arm.flattening_strength)
+
+
+def _spiral_phase(arm: AlinderSpiral, radius: onp.Array1D[np.float64]) -> onp.Array1D[np.float64]:
+    """Compute the phase angle of the spiral phi_s(r).
+
+    Parameters
+    ----------
+    arm : AlinderSpiral
+        The arm whose winding is being evaluated.
+    radius : Array1D[f64]
+        The phase distance.
+
+    Returns
+    -------
+    phase : Array1D[f64]
+        The spiral phase in radians.
+
+    """
+    # phi_s(r) = (-b/2c + sqrt((b/2c)^2 + r/c))
+    if arm.c != 0.0:
+        half_b_over_c = 0.5 * arm.b / arm.c
+        phase = -half_b_over_c + np.sqrt(half_b_over_c**2 + radius / arm.c)
+    # phi_s(r) = r / b
+    else:
+        phase = radius / arm.b
+    return phase
+
+
+@dataclass(frozen=True)
+class _SpiralEnvelope:
+    """Combine Alinder arms by their pointwise maximum."""
+
+    arms: tuple[AlinderSpiral, ...]
+
+    def __post_init__(self) -> None:
+        """Require at least one spiral arm."""
+        if not self.arms:
+            msg = "At least one Alinder spiral arm is required."
+            raise ValueError(msg)
+
+    @classmethod
+    def from_spiral(cls, spiral: AlinderSpiral | Sequence[AlinderSpiral]) -> _SpiralEnvelope:
+        """Wrap a single arm or snapshot a sequence of arms."""
+        return cls((spiral,) if isinstance(spiral, AlinderSpiral) else tuple(spiral))
+
+    @property
+    def upper_bound(self) -> float:
+        """Return the largest individual rejection bound."""
+        return max(arm.upper_bound for arm in self.arms)
+
+    def modulation(self, radius: onp.Array1D[np.float64], angle: onp.Array1D[np.float64]) -> onp.Array1D[np.float64]:
+        """Evaluate the highest modulation at each point.
 
         Parameters
         ----------
         radius : Array1D[f64]
-            The phase distance.
+            The phase radii.
+        angle : Array1D[f64]
+            The angles in radians.
 
         Returns
         -------
-        phase : Array1D[f64]
-            The spiral phase in radians.
+        modulation : Array1D[f64]
+            The pointwise maximum of the individual arm modulations.
 
         """
-        # phi_s(r) = (-b/2c + sqrt((b/2c)^2 + r/c))
-        if self.c != 0.0:
-            half_b_over_c = 0.5 * self.b / self.c
-            phase = -half_b_over_c + np.sqrt(half_b_over_c**2 + radius / self.c)
-        # phi_s(r) = r / b
-        else:
-            phase = radius / self.b
-        return phase
+        strongest = self.arms[0].modulation(radius, angle)
+        for arm in self.arms[1:]:
+            np.maximum(strongest, arm.modulation(radius, angle), out=strongest)
+        return strongest
+
+    def angular_mean(self, radius: onp.Array1D[np.float64]) -> onp.Array1D[np.float64]:
+        """Integrate the upper envelope over one turn and divide by its length.
+
+        Parameters
+        ----------
+        radius : Array1D[f64]
+            The phase radii at which to normalize the angular distribution.
+
+        Returns
+        -------
+        mean : Array1D[f64]
+            The mean modulation at each radius.
+
+        """
+        if len(self.arms) == 1:
+            return np.ones_like(radius)
+
+        # Every arm is 1 + x*cos(theta) + y*sin(theta) at fixed radius.
+        # Grid centres repeat radii across angles, so integrate each radius once.
+        radii, inverse = np.unique(radius, return_inverse=True)
+        turn = 2.0 * np.pi
+        coefficients: list[tuple[onp.Array1D[np.float64], onp.Array1D[np.float64]]] = []
+        for arm in self.arms:
+            phase = arm.winding * (_spiral_phase(arm, radii) + arm.theta0)
+            amplitude = _amplitude_at_radius(arm, radii)
+            coefficients.append((amplitude * np.cos(phase), amplitude * np.sin(phase)))
+
+        # At each pairwise crossing the difference between two arm modulations is zero.
+        crossings = [np.zeros_like(radii), np.full_like(radii, turn)]
+        for (x1, y1), (x2, y2) in combinations(coefficients, 2):
+            angle = np.arctan2(x2 - x1, y1 - y2)
+            crossings.extend((np.mod(angle, turn), np.mod(angle + np.pi, turn)))
+        boundaries = np.sort(np.stack(crossings), axis=0)
+        left, right = boundaries[:-1], boundaries[1:]
+        midpoints = 0.5 * (left + right)
+        cos_midpoints, sin_midpoints = np.cos(midpoints), np.sin(midpoints)
+
+        # The strongest arm at the midpoint is strongest over the entire interval.
+        strongest = np.full_like(midpoints, -np.inf)
+        best_x = np.zeros_like(midpoints)
+        best_y = np.zeros_like(midpoints)
+        for x, y in coefficients:
+            height = x * cos_midpoints + y * sin_midpoints
+            wins = height > strongest
+            best_x = np.where(wins, x, best_x)
+            best_y = np.where(wins, y, best_y)
+            np.maximum(strongest, height, out=strongest)
+
+        integral = best_x * (np.sin(right) - np.sin(left)) + best_y * (np.cos(left) - np.cos(right))
+        return (1.0 + np.sum(integral, axis=0) / turn)[inverse]
 
 
 @runtime_checkable
@@ -182,8 +300,8 @@ class _AlinderZVz:
 
     Attributes
     ----------
-    spiral : AlinderSpiral
-        The Alinder spiral component.
+    spiral : _SpiralEnvelope
+        The envelope of the Alinder spiral arms.
     background : GaussianMixture
         The Gaussian mixture background.
     scale_factor : float
@@ -193,7 +311,7 @@ class _AlinderZVz:
 
     """
 
-    spiral: AlinderSpiral
+    spiral: _SpiralEnvelope
     background: GaussianMixture
     scale_factor: float
     point_type: type[ZVz] = ZVz
@@ -287,8 +405,8 @@ class _AlinderActionAngle:
 
     Attributes
     ----------
-    spiral : AlinderSpiral
-        The Alinder spiral component.
+    spiral : _SpiralEnvelope
+        The envelope of the Alinder spiral arms.
     background : ExponentialAction
         The background distribution in Jz.
     point_type : type[ActionAngle]
@@ -296,7 +414,7 @@ class _AlinderActionAngle:
 
     """
 
-    spiral: AlinderSpiral
+    spiral: _SpiralEnvelope
     background: ExponentialAction
     point_type: type[ActionAngle] = ActionAngle
 
@@ -330,7 +448,8 @@ class _AlinderActionAngle:
             The density at the given points.
 
         """
-        return 0.5 * self.background.density(points.jz) * self.modulation(points) / np.pi
+        mean = self.spiral.angular_mean(np.sqrt(points.jz))
+        return 0.5 * self.background.density(points.jz) * self.modulation(points) / (np.pi * mean)
 
     def sample(
         self, num_particles: int, *, rng: np.random.Generator | int | None = None, max_retries: int | None = None
@@ -503,13 +622,13 @@ class Alinder[P: Points]:
         )
 
     @staticmethod
-    def zvz(*, spiral: AlinderSpiral, background: GaussianMixture, scale_factor: float) -> Alinder[ZVz]:
+    def zvz(*, spiral: AlinderSpiral | Sequence[AlinderSpiral], background: GaussianMixture, scale_factor: float) -> Alinder[ZVz]:
         """Construct the Alinder phase spiral model in z-Vz.
 
         Parameters
         ----------
-        spiral : AlinderSpiral
-            The Alinder spiral component.
+        spiral : AlinderSpiral or Sequence[AlinderSpiral]
+            One arm or a nonempty sequence of arms combined by their pointwise maximum.
         background : GaussianMixture
             The Gaussian mixture background.
         scale_factor : float
@@ -521,18 +640,21 @@ class Alinder[P: Points]:
             The phase spiral model over z-Vz.
 
         """
-        return Alinder(_variant=_AlinderZVz(spiral=spiral, background=background, scale_factor=scale_factor))
+        return Alinder(
+            _variant=_AlinderZVz(spiral=_SpiralEnvelope.from_spiral(spiral), background=background, scale_factor=scale_factor)
+        )
 
     @staticmethod
-    def action_angle(*, spiral: AlinderSpiral, background: ExponentialAction) -> Alinder[ActionAngle]:
+    def action_angle(*, spiral: AlinderSpiral | Sequence[AlinderSpiral], background: ExponentialAction) -> Alinder[ActionAngle]:
         """Construct the Alinder phase spiral model in action-angle coordinates Jz-thetaz.
 
         Parameters
         ----------
-        spiral : AlinderSpiral
-            The Alinder spiral component.
+        spiral : AlinderSpiral or Sequence[AlinderSpiral]
+            One arm or a nonempty sequence of arms combined by their pointwise maximum.
+            The angular mean is normalized at each action.
         background : ExponentialAction
-            The Gaussian mixture background.
+            The exponential action background.
 
         Returns
         -------
@@ -540,4 +662,4 @@ class Alinder[P: Points]:
             The phase spiral model over action-angle Jz-thetaz.
 
         """
-        return Alinder(_variant=_AlinderActionAngle(spiral=spiral, background=background))
+        return Alinder(_variant=_AlinderActionAngle(spiral=_SpiralEnvelope.from_spiral(spiral), background=background))

@@ -1,0 +1,32 @@
+format: phasmix
+version: 2
+sampler: continuous-v2
+model:
+  type: alinder-z-vz
+  parameters:
+    spiral:
+      alpha: 0.8
+      b: 0.12
+      c: 0.0
+      theta0: 0.4
+      rho: 0.08
+    scale_factor: 35.0
+    background:
+    - weight: 3.0
+      sigma_z: 0.35
+      sigma_vz: 13.0
+    - weight: 1.0
+      sigma_z: 0.65
+      sigma_vz: 23.0
+selection:
+  type: midplane-extinction
+  parameters:
+    amplitude: 0.9
+    half_width: 0.1
+    transition_width: 0.05
+sampling:
+  count: 10000
+  seed: 2023
+  bit_generator: PCG64
+metadata:
+  description: Continuous physical Alinder sampling with midplane extinction.

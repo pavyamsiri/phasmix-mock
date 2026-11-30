@@ -1,0 +1,164 @@
+"""Version-2 recipe generation and YAML round-trip tests."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+from strictyaml import YAMLValidationError
+
+from phasmock.models import ActionAngle, ZVz
+from phasmock.recipe import MockRecipe, ModelRecipe, load_recipe
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+PHYSICAL_MODEL = """\
+model:
+  type: alinder-z-vz
+  parameters:
+    spiral:
+      alpha: 0.5
+      b: 0.2
+      c: 0.0
+      theta0: 0.0
+      rho: 0.1
+    background:
+    - weight: 1.0
+      sigma_z: 0.4
+      sigma_vz: 20.0
+    scale_factor: 40.0
+selection:
+  type: midplane-extinction
+  parameters:
+    amplitude: 0.9
+    half_width: 0.1
+    transition_width: 0.05
+"""
+ACTION_MODEL = """\
+model:
+  type: alinder-action-angle
+  parameters:
+    spiral:
+      alpha: 0.5
+      b: 0.2
+      c: 0.0
+      theta0: 0.0
+      rho: 0.1
+    background:
+      scale: 4.0
+selection:
+  type: box
+  parameters:
+    plane: action-cartesian
+    first_bounds:
+    - -2.0
+    - 2.0
+    second_bounds:
+    - -2.0
+    - 2.0
+"""
+SAMPLING = """\
+sampling:
+  count: 64
+  seed: 43
+  bit_generator: PCG64
+"""
+GRID = """\
+grid:
+  first_edges:
+  - 0.0
+  - 0.1
+  - 1.0
+  second_edges:
+  - 0.0
+  - 0.5
+  - 1.0
+"""
+
+
+@pytest.mark.parametrize("sampler", ["continuous-v2", "grid-jitter-v2"])
+@pytest.mark.parametrize(
+    ("model", "point_type"),
+    [(PHYSICAL_MODEL, ZVz), (ACTION_MODEL, ActionAngle), ("frankel", ActionAngle)],
+)
+def test_recipe_round_trip(tmp_path: Path, model: str, point_type: type[ZVz | ActionAngle], sampler: str) -> None:
+    """Both sampling modes reload with identical seeded particle coordinates."""
+    if model == "frankel":
+        contents = (EXAMPLES / "frankel-grid.yaml").read_text(encoding="utf-8")
+        if sampler == "continuous-v2":
+            start = contents.index("grid:\n")
+            stop = contents.index("selection:\n")
+            contents = (contents[:start] + contents[stop:]).replace("grid-jitter-v2", sampler)
+    else:
+        contents = f"format: phasmix\nversion: 2\nsampler: {sampler}\n" + model + SAMPLING
+        if sampler == "grid-jitter-v2":
+            contents += GRID
+        else:
+            contents += "  max_retries: 50\n  max_selection_batches: unlimited\n"
+    source = tmp_path / "source.yaml"
+    _ = source.write_text(contents, encoding="utf-8")
+    recipe = load_recipe(source)
+    assert isinstance(recipe, ModelRecipe)
+    points = recipe.generate().points
+    assert isinstance(points, point_type)
+    assert points.first_axis().size == recipe.num_samples
+
+    target = tmp_path / "round-trip.yaml"
+    recipe.save_yaml(target)
+    reloaded = ModelRecipe.from_yaml(target)
+    assert reloaded.rng == recipe.rng
+    assert reloaded.description == recipe.description
+    reloaded_points = reloaded.generate().points
+    np.testing.assert_array_equal(reloaded_points.first_axis(), points.first_axis())
+    np.testing.assert_array_equal(reloaded_points.second_axis(), points.second_axis())
+
+
+@pytest.mark.parametrize(
+    ("sampler", "grid"),
+    [("continuous-v2", GRID), ("grid-jitter-v2", "")],
+)
+def test_sampler_grid_mismatch(tmp_path: Path, sampler: str, grid: str) -> None:
+    """Require edges only for the grid sampler."""
+    source = tmp_path / "invalid.yaml"
+    _ = source.write_text(
+        f"format: phasmix\nversion: 2\nsampler: {sampler}\n" + ACTION_MODEL + SAMPLING + grid,
+        encoding="utf-8",
+    )
+    with pytest.raises(YAMLValidationError):
+        _ = load_recipe(source)
+
+
+def test_version_one_dispatch(tmp_path: Path) -> None:
+    """Version-1 dispatch and serialization preserve the legacy output."""
+    path = EXAMPLES / "two-arm.yaml"
+    recipe = load_recipe(path)
+    assert isinstance(recipe, MockRecipe)
+    legacy = MockRecipe.from_yaml(path).generate()
+    points = recipe.generate()
+    np.testing.assert_array_equal(points.x, legacy.x)
+    np.testing.assert_array_equal(points.y, legacy.y)
+    target = tmp_path / "legacy.yaml"
+    recipe.save_yaml(target)
+    reloaded = load_recipe(target)
+    assert isinstance(reloaded, MockRecipe)
+    reloaded_points = reloaded.generate()
+    np.testing.assert_array_equal(reloaded_points.x, legacy.x)
+    np.testing.assert_array_equal(reloaded_points.y, legacy.y)
+
+
+def test_multiple_arms_round_trip(tmp_path: Path) -> None:
+    """A version-2 recipe can store and reload a sequence of Alinder arms."""
+    contents = ACTION_MODEL.replace(
+        "      alpha: 0.5\n      b: 0.2\n      c: 0.0\n      theta0: 0.0\n      rho: 0.1\n",
+        "    - alpha: 0.5\n      b: 0.2\n      c: 0.0\n      theta0: 0.0\n      rho: 0.1\n"
+        "    - alpha: 0.5\n      b: 0.2\n      c: 0.0\n      theta0: 3.141592653589793\n      rho: 0.1\n",
+    )
+    source = tmp_path / "multiple-arms.yaml"
+    _ = source.write_text("format: phasmix\nversion: 2\nsampler: grid-jitter-v2\n" + contents + SAMPLING + GRID, encoding="utf-8")
+    recipe = ModelRecipe.from_yaml(source)
+    target = tmp_path / "saved.yaml"
+    recipe.save_yaml(target)
+    assert "3.141592653589793" in target.read_text(encoding="utf-8")
+    np.testing.assert_array_equal(
+        recipe.generate().points.second_axis(),
+        ModelRecipe.from_yaml(target).generate().points.second_axis(),
+    )
