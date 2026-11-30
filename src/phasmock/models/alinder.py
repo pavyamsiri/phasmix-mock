@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 import numpy as np
 from scipy import special
 
-from phasmock._validation import validate_finite, validate_nonnegative, validate_positive, validate_unit_factor
+from phasmock._validation import (
+    validate_bin_edges,
+    validate_finite,
+    validate_nonnegative,
+    validate_positive,
+    validate_unit_factor,
+)
 from phasmock.catalogue import ParticleCatalogue
 from phasmock.coordinates import ActionAngle, Points, ZVz
 from phasmock.models.grid import ModelGrid
@@ -426,8 +432,29 @@ class Alinder[P: Points]:
         return ParticleCatalogue(points=points)
 
     def on_grid(self, first_edges: onp.Array1D[np.float64], second_edges: onp.Array1D[np.float64]) -> ModelGrid[P]:
-        first_centres = 0.5 * (first_edges[:-1] + first_edges[1:])
-        second_centres = 0.5 * (second_edges[:-1] + second_edges[1:])
+        """Evaluate the model at the centres of native-coordinate bins.
+
+        Parameters
+        ----------
+        first_edges : Array1D[f64]
+            The finite, strictly increasing bin edges along the first axis.
+            For an action-angle model, these edges must be nonnegative.
+        second_edges : Array1D[f64]
+            The finite, strictly increasing bin edges along the second axis.
+
+        Returns
+        -------
+        grid : ModelGrid[P]
+            The evaluated grid for sampling in the model's coordinates.
+
+        """
+        first_widths = validate_bin_edges("first_edges", first_edges)
+        second_widths = validate_bin_edges("second_edges", second_edges)
+        if self.point_type is ActionAngle:
+            validate_nonnegative("lowest Jz edge", first_edges[0])
+
+        first_centres = first_edges[:-1] + 0.5 * first_widths
+        second_centres = second_edges[:-1] + 0.5 * second_widths
         first_mesh, second_mesh = np.meshgrid(first_centres, second_centres)
 
         points = self.point_type.make(first_mesh.ravel(), second_mesh.ravel())

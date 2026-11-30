@@ -16,6 +16,7 @@ __all__: Final[list[str]] = [
     "validate_array_finite",
     "validate_array_nonnegative",
     "validate_array_positive",
+    "validate_bin_edges",
     "validate_common_shape",
     "validate_dtype",
     "validate_finite",
@@ -24,6 +25,35 @@ __all__: Final[list[str]] = [
     "validate_positive",
     "validate_unit_factor",
 ]
+
+
+def validate_bin_edges(name: str, edges: onp.Array1D[np.float64]) -> onp.Array1D[np.float64]:
+    """Validate finite, strictly increasing bin edges and return their widths.
+
+    Parameters
+    ----------
+    name : str
+        The name of the edge array.
+    edges : Array1D[f64]
+        The bin edges to check.
+
+    Returns
+    -------
+    widths : Array1D[f64]
+        The finite, positive widths of the bins.
+
+    """
+    validate_ndim(name, edges, ndim=1)
+    if edges.size < 2:
+        msg = f"`{name}` must contain at least two bin edges."
+        raise ValueError(msg)
+    validate_array_finite(name, edges)
+
+    with np.errstate(over="ignore", invalid="ignore"):
+        widths = np.diff(edges)
+    validate_array_finite(f"{name} bin widths", widths)
+    validate_array_positive(f"{name} bin widths", widths)
+    return widths
 
 
 def validate_unit_factor(name: str, value: float) -> None:
