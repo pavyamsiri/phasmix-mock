@@ -31,3 +31,39 @@ dev = [
     "matplotlib>=3.10.9",
     "pytest>=9.1.1",
 ]
+
+[tool.pyright]
+typeCheckingMode = "strict"
+deprecateTypingAliases = true
+reportExplicitAny = false
+reportAny = false
+reportDeprecated = true
+reportMissingParameterType = true
+reportMissingTypeArgument = true
+reportUnknownArgumentType = true
+reportUnknownParameterType = true
+reportUnknownVariableType = true
+pythonVersion = "3.13"
+exclude = [".venv"]
+venvPath = "."
+venv = ".venv"
+
+[tool.ruff]
+line-length = 130
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812",
+    "D203",
+    "D213",
+    "ISC001",
+    "PLR0913",
+    "PLR0915",
+    "PLR2004",
+    "S101",
+    "TD003",
+    "C901",
+    "CPY001"
+]
+
