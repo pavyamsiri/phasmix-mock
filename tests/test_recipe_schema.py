@@ -57,13 +57,14 @@ class RecipeSchemaTests(unittest.TestCase):
 
     def test_invalid_components(self) -> None:
         """Test invalid components."""
+        rho_line = next(line for line in self.contents.splitlines(keepends=True) if line.startswith("    rho:"))
         replacements = (
             ("type: gaussian-v1", "type: unknown"),
             ("type: gaussian-v1", "type: alinder-v1"),
             ("type: alinder-v1", "type: gaussian-v1"),
             ("- type: gaussian-v1\n  parameters:", "- parameters:"),
             ("    variance: 1.0\n", ""),
-            ("    rho: 0.2\n", ""),
+            (rho_line, ""),
             ("    variance: 1.0", "    variance: invalid"),
             ("    variance: 1.0", "    variance: 1.0\n    alpha: 0.3"),
             ("    winding: 1", "    winding: 0"),

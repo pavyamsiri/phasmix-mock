@@ -16,10 +16,13 @@ from typing import (
 import numpy as np
 from scipy import special
 
+from phasmock._validation import validate_finite, validate_nonnegative, validate_positive
+
 if TYPE_CHECKING:
     from typing import Final
 
     from optype import numpy as onp
+
 
 __all__: Final[list[str]] = ["AlinderComponent", "Component", "GaussianComponent", "MidplaneExtinctionComponent"]
 
@@ -82,23 +85,25 @@ class GaussianComponent(Component):
     def __post_init__(self) -> None:
         """Validate attributes."""
         # Ensure lengths are positive
-        _validate_positive("x_scale", self.x_scale)
-        _validate_positive("y_scale", self.y_scale)
-        _validate_positive("variance", self.variance)
+        validate_positive("x_scale", self.x_scale)
+        validate_positive("y_scale", self.y_scale)
+        validate_positive("variance", self.variance)
 
         # Ensure amplitude is not negative
-        _validate_nonnegative("amplitude", self.amplitude)
+        validate_nonnegative("amplitude", self.amplitude)
 
         # Ensure offsets are at least finite
-        _validate_finite("x_offset", self.x_offset)
-        _validate_finite("y_offset", self.y_offset)
+        validate_finite("x_offset", self.x_offset)
+        validate_finite("y_offset", self.y_offset)
 
     @override
     def __call__[ShapeT: tuple[Any, ...]](
         self, x: onp.ArrayND[np.float64, ShapeT], y: onp.ArrayND[np.float64, ShapeT], /
     ) -> onp.ArrayND[np.float64, ShapeT]:
         rxy = np.hypot(x / self.x_scale, y / self.y_scale).astype(np.float64)
-        result = self.amplitude * np.exp(-np.square(rxy) / self.variance).astype(np.float64)
+        result = self.amplitude * np.exp(-np.square(rxy) / self.variance).astype(
+            np.float64
+        )
         return cast("onp.ArrayND[np.float64, ShapeT]", result)
 
 
@@ -138,15 +143,15 @@ class AlinderComponent(Component):
 
     def __post_init__(self) -> None:
         """Validate attributes."""
-        _validate_positive("b", self.b)
-        _validate_positive("scale_factor", self.scale_factor)
-        _validate_positive("flattening_strength", self.flattening_strength)
+        validate_positive("b", self.b)
+        validate_positive("scale_factor", self.scale_factor)
+        validate_positive("flattening_strength", self.flattening_strength)
 
-        _validate_nonnegative("alpha", self.alpha)
-        _validate_nonnegative("c", self.c)
-        _validate_nonnegative("rho", self.rho)
+        validate_nonnegative("alpha", self.alpha)
+        validate_nonnegative("c", self.c)
+        validate_nonnegative("rho", self.rho)
 
-        _validate_finite("theta0", self.theta0)
+        validate_finite("theta0", self.theta0)
 
         if self.winding not in (-1, 1):
             msg = "`winding` must be either -1 or 1."
@@ -166,10 +171,14 @@ class AlinderComponent(Component):
         phase = self.spiral_phase(r_mesh)
 
         flattening = special.expit((r_mesh - self.rho) / self.flattening_strength)
-        pert = 1.0 + self.alpha * flattening * np.cos(self.winding * theta_mesh - phase - self.theta0)
+        pert = 1.0 + self.alpha * flattening * np.cos(
+            self.winding * theta_mesh - phase - self.theta0
+        )
         return cast("onp.ArrayND[np.float64, ShapeT]", pert)
 
-    def spiral_phase[ShapeT: tuple[Any, ...]](self, r: onp.ArrayND[np.float64, ShapeT]) -> onp.ArrayND[np.float64, ShapeT]:
+    def spiral_phase[ShapeT: tuple[Any, ...]](
+        self, r: onp.ArrayND[np.float64, ShapeT]
+    ) -> onp.ArrayND[np.float64, ShapeT]:
         """Compute the phase angle of the spiral phi_s(r).
 
         Parameters
@@ -225,7 +234,7 @@ class MidplaneExtinctionComponent(Component):
     half_width : float
         The half width (height) of the main suppression region, `z0`.
     transition_width : float
-        The transition width that controls how fast the supression returns to 1, `w`.
+        The transition width that controls how fast the suppression returns to 1, `w`.
 
 
     """
@@ -237,11 +246,11 @@ class MidplaneExtinctionComponent(Component):
     def __post_init__(self) -> None:
         """Validate attributes."""
         # Ensure lengths are positive
-        _validate_positive("half_width", self.half_width)
-        _validate_positive("transition_width", self.transition_width)
+        validate_positive("half_width", self.half_width)
+        validate_positive("transition_width", self.transition_width)
 
         # Ensure amplitude is not negative
-        _validate_nonnegative("amplitude", self.amplitude)
+        validate_nonnegative("amplitude", self.amplitude)
 
     @override
     def __call__[ShapeT: tuple[Any, ...]](
@@ -255,24 +264,6 @@ class MidplaneExtinctionComponent(Component):
             np.tanh((z + half_width) / transition_width) - np.tanh((z - half_width) / transition_width)
         )
         return cast("onp.ArrayND[np.float64, ShapeT]", result)
-
-
-def _validate_positive(name: str, value: float) -> None:
-    if not np.isfinite(value) or value <= 0.0:
-        msg = f"`{name}` must be positive: {value} !> 0.0"
-        raise ValueError(msg)
-
-
-def _validate_nonnegative(name: str, value: float) -> None:
-    if not np.isfinite(value) or value < 0.0:
-        msg = f"`{name}` must be non-negative: {value} !>= 0.0"
-        raise ValueError(msg)
-
-
-def _validate_finite(name: str, value: float) -> None:
-    if not np.isfinite(value):
-        msg = f"`{name}` must be finite: {value} is not finite."
-        raise ValueError(msg)
 
 
 if __name__ == "__main__":

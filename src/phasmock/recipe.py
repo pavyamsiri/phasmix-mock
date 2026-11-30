@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, assert_never, override
+from typing import TYPE_CHECKING, assert_never, cast, override
 
 import numpy as np
 
+from phasmock._recipe_json import from_json as _load_legacy_json
+from phasmock._recipe_types import ModelRecipeData
+from phasmock._recipe_v2 import build_model_and_generator
+from phasmock._recipe_yaml import from_yaml as _load_legacy_yaml
+from phasmock._recipe_yaml import load_recipe_data, model_recipe_document, save_yaml
 from phasmock.component import AlinderComponent, Component, GaussianComponent
 from phasmock.mock import MockModel, MockParticles
 
@@ -18,6 +23,9 @@ if TYPE_CHECKING:
     from optype import numpy as onp
 
     from phasmock._recipe_types import AxisData, ComponentEntry, ParsedRecipeData
+    from phasmock.models import ActionAngle, Alinder, Frankel, ParticleCatalogue, ZVz
+
+__all__: Final[list[str]] = ["MockRecipe", "ModelRecipe", "ModelRecipeData", "RngSpec", "load_recipe"]
 
 type SupportedRng = Literal["PCG64"]
 
@@ -39,13 +47,13 @@ class RngSpec:
     seed: int
 
     def __post_init__(self) -> None:
-        """Validate fields."""
-        if self.kind not in ("PCG64",):
+        """Validate the bit generator kind."""
+        if self.kind != "PCG64":
             msg = f"{self.kind} is not a supported RNG."
             raise ValueError(msg)
 
     def to_generator(self) -> np.random.Generator:
-        """Convert to numpy RNG."""
+        """Create a fresh generator initialized with this recipe seed."""
         match self.kind:
             case "PCG64":
                 return np.random.Generator(np.random.PCG64(self.seed))
@@ -54,7 +62,7 @@ class RngSpec:
 
 
 class MockRecipe:
-    """Represents a recipe to generate mock data."""
+    """A version-1 recipe for the legacy grid sampler."""
 
     def __init__(
         self,
@@ -66,24 +74,7 @@ class MockRecipe:
         rng: RngSpec,
         description: str | None,
     ) -> None:
-        """Create a recipe.
-
-        Parameters
-        ----------
-        model : MockModel
-            The mock data model.
-        num_samples : int
-            The number of samples to draw from when generating particles.
-        x_edges : Array1D[f64]
-            The bin edges along the x-axis (z or Xz).
-        y_edges : Array1D[f64]
-            The bin edges along the y-axis (Vz or Yz).
-        rng : RngSpec
-            A specified RNG.
-        description : str | None
-            An optional description of the recipe.
-
-        """
+        """Store the legacy model, grid, and sampling settings."""
         self._model: Final[MockModel] = model
         self._num_samples: Final[int] = num_samples
         self._x_edges: Final[onp.Array1D[np.float64]] = x_edges
@@ -145,7 +136,7 @@ class MockRecipe:
 
     @property
     def description(self) -> str | None:
-        """Str | None: The description if set."""
+        """The recipe description, if supplied."""
         return self._description
 
     @override
@@ -169,14 +160,7 @@ class MockRecipe:
         return buffer
 
     def generate(self) -> MockParticles:
-        """Generate mock particles from the recipe.
-
-        Returns
-        -------
-        particles : MockParticles
-            The mock particles.
-
-        """
+        """Generate particles using the legacy grid sampler."""
         return self._model.mock_particles(
             self._num_samples,
             self._x_edges,
@@ -200,8 +184,6 @@ class MockRecipe:
             be saved in. If this argument is `None` then the format will be detected from the extension.
 
         """
-        from phasmock._recipe_yaml import save_yaml  # noqa: PLC0415
-
         save_yaml(self._to_parsed(), path)
 
     def save_json(self, path: str | PathLike[str]) -> None:
@@ -216,6 +198,7 @@ class MockRecipe:
         self,
         path: str | PathLike[str],
         *,
+        format: Literal["yaml", "json"] | None = None,  # noqa: A002
         save_format: Literal["yaml", "json"] | None = None,
     ) -> None:
         """Save this recipe, using the path extension to choose a format by default.
@@ -228,12 +211,18 @@ class MockRecipe:
         ----------
         path : str  | PathLike[str]
             The path to save to.
-        save_format : "yaml" | "json" | None
+        format : "yaml" | "json" | None
             Set this argument to either "yaml" or "json" to explicitly determine which format the recipe will
             be saved in. If this argument is `None` then the format will be detected from the extension.
 
+        save_format : "yaml" | "json" | None
+            Alias for `format`.
+
         """
-        selected_format = save_format
+        if format is not None and save_format is not None and format != save_format:
+            msg = "format and save_format must agree when both are supplied."
+            raise ValueError(msg)
+        selected_format = save_format if save_format is not None else format
         if selected_format is None:
             match Path(path).suffix.lower():
                 case ".yaml" | ".yml":
@@ -254,44 +243,17 @@ class MockRecipe:
 
     @classmethod
     def from_yaml(cls, path: str | PathLike[str]) -> MockRecipe:
-        """Load a recipe from a YAML file.
-
-        Parameters
-        ----------
-        path : Path
-            The path to the YAML file.
-
-        Returns
-        -------
-        recipe : MockRecipe
-            The loaded recipe.
-
-        """
-        from phasmock._recipe_yaml import from_yaml  # noqa: PLC0415
-
-        return cls._from_parsed(from_yaml(path))
+        """Load a version-1 YAML recipe."""
+        return cls.from_data(_load_legacy_yaml(path))
 
     @classmethod
     def from_json(cls, path: str | PathLike[str]) -> MockRecipe:
-        """Load a recipe from a JSON file.
-
-        Parameters
-        ----------
-        path : Path
-            The path to the JSON file.
-
-        Returns
-        -------
-        recipe : MockRecipe
-            The loaded recipe.
-
-        """
-        from phasmock._recipe_json import from_json  # noqa: PLC0415
-
-        return cls._from_parsed(from_json(path))
+        """Load a version-1 JSON recipe."""
+        return cls.from_data(_load_legacy_json(path))
 
     @classmethod
-    def _from_parsed(cls, data: ParsedRecipeData) -> MockRecipe:
+    def from_data(cls, data: ParsedRecipeData) -> MockRecipe:
+        """Construct a legacy recipe from validated version-1 data."""
         x_edges: onp.Array1D[np.float64] = np.linspace(
             data["grid"]["x"]["min"],
             data["grid"]["x"]["max"],
@@ -340,6 +302,109 @@ class MockRecipe:
         if self._description is not None:
             data["metadata"] = {"description": self._description}
         return data
+
+
+class ModelRecipe:
+    """A version-2 recipe for generating a catalogue with the model API."""
+
+    def __init__(self, data: ModelRecipeData) -> None:
+        """Validate and bind a recipe's model and sampling settings.
+
+        Parameters
+        ----------
+        data : ModelRecipeData
+            The version-2 recipe configuration.
+
+        """
+        # Retain the validated YAML so the serialized recipe stays tied to the generator.
+        document = model_recipe_document(data)
+        parsed = cast("ModelRecipeData", document.data)
+        sampling = parsed["sampling"]
+        if sampling["seed"] < 0:
+            msg = "The RNG seed must be nonnegative."
+            raise ValueError(msg)
+
+        self._yaml: Final[str] = document.as_yaml()
+        self._rng: Final[RngSpec] = RngSpec(kind=sampling["bit_generator"], seed=sampling["seed"])
+        self._num_samples: Final[int] = sampling["count"]
+        self._description: Final[str | None] = parsed.get("metadata", {}).get("description")
+        self._model, self._generate = build_model_and_generator(parsed)
+
+    @property
+    def model(self) -> Alinder[ZVz] | Alinder[ActionAngle] | Frankel:
+        """The model configured by the recipe."""
+        return self._model
+
+    @property
+    def rng(self) -> RngSpec:
+        """RngSpec: The RNG specification used for each generation."""
+        return self._rng
+
+    @property
+    def num_samples(self) -> int:
+        """int: The requested number of particles."""
+        return self._num_samples
+
+    @property
+    def description(self) -> str | None:
+        """The recipe description, if supplied."""
+        return self._description
+
+    def generate(self) -> ParticleCatalogue[ZVz] | ParticleCatalogue[ActionAngle]:
+        """Generate a catalogue in the model's native coordinates."""
+        return self._generate(self._rng.to_generator())
+
+    @classmethod
+    def from_yaml(cls, path: str | PathLike[str]) -> ModelRecipe:
+        """Load a version-2 YAML recipe.
+
+        Parameters
+        ----------
+        path : str or PathLike[str]
+            The YAML recipe path.
+
+        Returns
+        -------
+        recipe : ModelRecipe
+            The validated recipe.
+
+        """
+        data = load_recipe_data(path)
+        if data["version"] != 2:
+            msg = "ModelRecipe requires version 2. Use load_recipe to read either version."
+            raise ValueError(msg)
+        return cls(data)
+
+    def save_yaml(self, path: str | PathLike[str]) -> None:
+        """Save the validated recipe as YAML.
+
+        Parameters
+        ----------
+        path : str or PathLike[str]
+            The output path.
+
+        """
+        _ = Path(path).write_text(self._yaml, encoding="utf-8")
+
+
+def load_recipe(path: str | PathLike[str]) -> MockRecipe | ModelRecipe:
+    """Load a YAML recipe using the generator specified by its version.
+
+    Parameters
+    ----------
+    path : str or PathLike[str]
+        The YAML recipe path.
+
+    Returns
+    -------
+    recipe : MockRecipe or ModelRecipe
+        A legacy version-1 recipe or a version-2 model recipe.
+
+    """
+    data = load_recipe_data(path)
+    if data["version"] == 1:
+        return MockRecipe.from_data(data)
+    return ModelRecipe(data)
 
 
 def _make_component(component: ComponentEntry) -> Component:

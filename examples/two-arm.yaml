@@ -4,13 +4,13 @@ version: 1
 sampler: grid-jitter-v1
 grid:
   x:
-    min: -1.5
-    max: 1.5
-    bins: 256
+    min: -1.0
+    max: 1.0
+    bins: 100
   y:
-    min: -80.0
-    max: 80.0
-    bins: 256
+    min: -60.0
+    max: 60.0
+    bins: 120
 background:
 - type: gaussian-v1
   parameters:
@@ -23,22 +23,22 @@ background:
 signal:
 - type: alinder-v1
   parameters:
-    alpha: 0.3
-    b: 0.05
-    c: 0.01
+    alpha: 0.8
+    b: 0.08
+    c: 0.00
     theta0: 0.0
     scale_factor: 50.0
-    rho: 0.2
+    rho: 0.0
     winding: 1
     flattening_strength: 0.1
 - type: alinder-v1
   parameters:
-    alpha: 0.3
-    b: 0.05
-    c: 0.01
+    alpha: 0.8
+    b: 0.08
+    c: 0.00
     theta0: 3.141592653589793
     scale_factor: 50.0
-    rho: 0.2
+    rho: 0.0
     winding: 1
     flattening_strength: 0.1
 sampling:

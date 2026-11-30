@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Final
 
 import numpy as np
 
+from phasmock._validation import validate_common_shape, validate_dtype, validate_ndim
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -37,18 +39,18 @@ class MockGrid:
 
     def __post_init__(self) -> None:
         """Validate attributes."""
-        _validate_grid_ndim("density", self.density, ndim=2)
-        _validate_grid_ndim("background", self.background, ndim=2)
+        validate_ndim("density", self.density, ndim=2)
+        validate_ndim("background", self.background, ndim=2)
 
-        _validate_grid_dtype("density", self.density, dtype=np.float64)
-        _validate_grid_dtype("background", self.background, dtype=np.float64)
+        validate_dtype("density", self.density, dtype=np.float64)
+        validate_dtype("background", self.background, dtype=np.float64)
 
-        _validate_common_shape(("density", self.density), ("background", self.background))
+        validate_common_shape(("density", self.density), ("background", self.background))
 
 
 @dataclass(frozen=True)
 class MockParticles:
-    """Generated mock data returned in the form of particle phase space coordinates, number count map and background.
+    """Mock particle coordinates and two-dimensional density and background count arrays.
 
     Attributes
     ----------
@@ -70,18 +72,18 @@ class MockParticles:
 
     def __post_init__(self) -> None:
         """Validate attributes."""
-        _validate_grid_ndim("x", self.x, ndim=1)
-        _validate_grid_ndim("y", self.y, ndim=1)
-        _validate_grid_ndim("density", self.density, ndim=2)
-        _validate_grid_ndim("background", self.background, ndim=2)
+        validate_ndim("x", self.x, ndim=1)
+        validate_ndim("y", self.y, ndim=1)
+        validate_ndim("density", self.density, ndim=2)
+        validate_ndim("background", self.background, ndim=2)
 
-        _validate_grid_dtype("x", self.x, dtype=np.float64)
-        _validate_grid_dtype("y", self.y, dtype=np.float64)
-        _validate_grid_dtype("density", self.density, dtype=np.float64)
-        _validate_grid_dtype("background", self.background, dtype=np.float64)
+        validate_dtype("x", self.x, dtype=np.float64)
+        validate_dtype("y", self.y, dtype=np.float64)
+        validate_dtype("density", self.density, dtype=np.float64)
+        validate_dtype("background", self.background, dtype=np.float64)
 
-        _validate_common_shape(("x", self.x), ("y", self.y))
-        _validate_common_shape(("density", self.density), ("background", self.background))
+        validate_common_shape(("x", self.x), ("y", self.y))
+        validate_common_shape(("density", self.density), ("background", self.background))
 
 
 class MockModel:
@@ -119,9 +121,11 @@ class MockModel:
     @property
     def selection(self) -> Sequence[Component]:
         """Sequence[Component]: The list of selection function components."""
-        return self._background
+        return self._selection
 
-    def mock_grid(self, x_edges: onp.Array1D[np.float64], y_edges: onp.Array1D[np.float64]) -> MockGrid:
+    def mock_grid(
+        self, x_edges: onp.Array1D[np.float64], y_edges: onp.Array1D[np.float64]
+    ) -> MockGrid:
         """Generate mock data and return the data in grid form.
 
         Parameters
@@ -143,21 +147,24 @@ class MockModel:
         num_x_bins: int = len(x_centres)
         num_y_bins: int = len(y_centres)
 
-        background: onp.Array2D[np.float64] = np.zeros((num_y_bins, num_x_bins), dtype=np.float64)
+        background: onp.Array2D[np.float64] = np.zeros(
+            (num_y_bins, num_x_bins), dtype=np.float64
+        )
 
         for comp in self._background:
             background += comp(x_mesh, y_mesh)
 
-        signal: onp.Array2D[np.float64] = np.full((num_y_bins, num_x_bins), -np.inf, dtype=np.float64)
+        signal: onp.Array2D[np.float64] = np.full(
+            (num_y_bins, num_x_bins), -np.inf, dtype=np.float64
+        )
 
         for comp in self._signal:
             signal = np.maximum(signal, comp(x_mesh, y_mesh))
         signal[~np.isfinite(signal)] = 1.0
 
-        selection_mask: onp.Array2D[np.float64] = np.ones((num_y_bins, num_x_bins), dtype=np.float64)
-
-        for comp in self._selection:
-            selection_mask *= comp(x_mesh, y_mesh)
+        selection_mask = np.ones_like(background)
+        for component in self._selection:
+            selection_mask *= component(x_mesh, y_mesh)
 
         density = background * signal * selection_mask
         norm = np.sum(density)
@@ -200,7 +207,7 @@ class MockModel:
         density = num_samples * mock_grid.density
 
         if not isinstance(rng, np.random.Generator):
-            rng = np.random.default_rng() if rng is not None else np.random.default_rng(rng)
+            rng = np.random.default_rng(rng)
 
         density_flat = density.ravel()
         density_norm = density_flat / np.sum(density_flat)
@@ -213,7 +220,9 @@ class MockModel:
             p=density_norm,
         )
 
-        sample_indices_y, sample_indices_x = np.unravel_index(sample_indices, density.shape)
+        sample_indices_y, sample_indices_x = np.unravel_index(
+            sample_indices, density.shape
+        )
 
         x_centres = 0.5 * (x_edges[:-1] + x_edges[1:])
         y_centres = 0.5 * (y_edges[:-1] + y_edges[1:])
@@ -224,26 +233,3 @@ class MockModel:
         sample_y = y_centres[sample_indices_y] + jitter_y
 
         return MockParticles(x=sample_x, y=sample_y, density=density, background=background)
-
-
-def _validate_grid_ndim(name: str, arr: np.ndarray, *, ndim: int) -> None:
-    if arr.ndim != ndim:
-        msg = f"`{name}` must be a {ndim}-dim array: {arr.ndim} != {ndim}"
-        raise ValueError(msg)
-
-
-def _validate_grid_dtype[T: np.generic](name: str, arr: np.ndarray, *, dtype: np.dtype[T] | type[T]) -> None:
-    if arr.dtype != dtype:
-        msg = f"`{name}` must be an array with dtype {dtype}: {arr.dtype} != {dtype}"
-        raise ValueError(msg)
-
-
-def _validate_common_shape(*arrays: tuple[str, np.ndarray]) -> None:
-    shape: tuple[int, ...] | None = None
-    for name, arr in arrays:
-        if shape is not None:
-            if arr.shape != shape:
-                msg = f"`{name}` should the same shape as {shape} but it has shape {arr.shape}"
-                raise ValueError(msg)
-        else:
-            shape = arr.shape

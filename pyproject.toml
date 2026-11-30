@@ -1,7 +1,7 @@
 [project]
 name = "phasmix-mock"
-version = "0.1.0"
-description = "A mock phase spiral generator."
+version = "1.0.0"
+description = "Mock phase spiral generator."
 readme = "README.md"
 authors = [
     { name = "Pavadol Yamsiri", email = "pavyamsiri@gmail.com" }
@@ -27,10 +27,27 @@ strictyaml-stubs = { git = "https://github.com/pavyamsiri/strictyaml-stubs.git" 
 [dependency-groups]
 dev = [
     "matplotlib>=3.10.9",
+    "pyqt6>=6.12.1",
     "pytest>=9.1.1",
     "scipy-stubs>=1.17.1.4",
     "strictyaml-stubs",
 ]
+
+[tool.pyright]
+typeCheckingMode = "strict"
+deprecateTypingAliases = true
+reportExplicitAny = false
+reportAny = false
+reportDeprecated = true
+reportMissingParameterType = true
+reportMissingTypeArgument = true
+reportUnknownArgumentType = true
+reportUnknownParameterType = true
+reportUnknownVariableType = true
+pythonVersion = "3.13"
+exclude = [".venv"]
+venvPath = "."
+venv = ".venv"
 
 [tool.ruff]
 line-length = 130
@@ -38,7 +55,6 @@ line-length = 130
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
-    "CPY001",
     "COM812",
     "D100",
     "D103",
@@ -51,7 +67,5 @@ ignore = [
     "S101",
     "TD003",
     "C901",
+    "CPY001"
 ]
-
-[tool.ruff.lint.extend-per-file-ignores]
-"tests/**/*.py" = ["S101"]

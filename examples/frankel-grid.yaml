@@ -1,0 +1,52 @@
+format: phasmix
+version: 2
+sampler: grid-jitter-v2
+model:
+  type: frankel
+  parameters:
+    amplitude: 0.8
+    time: 0.65
+    offset: 0.3
+    m: 2
+    background:
+      scale: 4.0
+    relation:
+      scale_jz: 6.0
+      scale_omegaz: 70.0
+      exponent: 0.25
+grid:
+  first_edges:
+  - 0.0
+  - 1.0
+  - 2.0
+  - 4.0
+  - 6.0
+  - 10.0
+  - 16.0
+  - 24.0
+  second_edges:
+  - 0.0
+  - 0.7853981633974483
+  - 1.5707963267948966
+  - 2.356194490192345
+  - 3.141592653589793
+  - 3.9269908169872414
+  - 4.71238898038469
+  - 5.497787143782138
+  - 6.283185307179586
+selection:
+  type: box
+  parameters:
+    plane: frequency-angle
+    first_bounds:
+    - 52.0
+    - 65.0
+    second_bounds:
+    - 0.0
+    - 6.283185307179586
+sampling:
+  count: 1000000
+  seed: 2023
+  bit_generator: PCG64
+metadata:
+  description: Frankel mock on an unequal action grid with a frequency-angle selection.

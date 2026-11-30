@@ -1,125 +1,49 @@
 # phasmix-mock
 
-`phasmix-mock` is a mock phase spiral generator written in python.
-This release uses a two-dimensional grid to sample a model built from Gaussian
-background components and phase spiral components based off Alinder et al. 2023's
-model.
+Generate mock stellar phase spirals in physical or action-angle coordinates.
+The package requires Python 3.13 or newer.
 
-## Installation
+For the previous release, see the [v0.1.0 README][legacy-readme] and the
+[version 1 YAML reference](docs/recipe-v1.md).
 
-Use Python 3.13 or newer. Install the tagged release into your own environment
-with `pip` or `uv pip`, or add it to an existing uv project with `uv add`.
+[legacy-readme]: https://github.com/pavyamsiri/phasmix-mock/blob/v0.1.0/README.md
+
+## Sampling from a recipe
+
+Version 2 recipes configure physical Alinder, action-angle Alinder, or Frankel.
+They return a particle catalogue in the model's native coordinates.
+
+```python
+from phasmock.recipe import ModelRecipe
+
+recipe = ModelRecipe.from_yaml("examples/frankel-grid.yaml")
+catalogue = recipe.generate()
+recipe.save_yaml("my-recipe.yaml")
+```
+
+Use `grid-jitter-v2` with explicit `first_edges` and `second_edges`, or use
+`continuous-v2` and omit `grid`. Grid axes are `z` and `vz` for physical
+Alinder and `Jz` and `thetaz` for the action-angle models. Both samplers record
+the particle count and the PCG64 seed. An optional selection can specify a box
+or midplane extinction. The [Frankel example](examples/frankel-grid.yaml) uses
+a frequency-angle box on an action-angle grid.
+
+An Alinder recipe's `spiral` can be a single parameter mapping or a sequence
+of arm parameter mappings. The model uses the strongest arm modulation at
+each point. In action-angle coordinates, it normalizes that modulation at
+each action to preserve the intrinsic action distribution.
+
+For Frankel, set `m` in the model parameters to choose the number of arms for
+a single event. The default is `m: 1`.
+
+`phasmock.recipe.load_recipe()` accepts either version. Version 1 recipes,
+such as [the two-arm example](examples/two-arm.yaml), use the original
+`grid-jitter-v1` sampler and return legacy mock particles.
+
+Plot the legacy grid, version 2 continuous, and version 2 grid examples together:
 
 ```bash
-# Choose one of these commands.
-python -m pip install git+https://github.com/pavyamsiri/phasmix-mock.git@v0.1.0
-uv pip install git+https://github.com/pavyamsiri/phasmix-mock.git@v0.1.0
-uv add git+https://github.com/pavyamsiri/phasmix-mock.git@v0.1.0
+uv run python examples/sample_recipes.py
 ```
 
-## Construct a model
-
-In the Alinder phase-spiral model, the stellar number density in the vertical
-phase plane is the product of a smooth background and a spiral modulation.
-[Alinder et al. (2023)](https://doi.org/10.1051/0004-6361/202346560)
-
-$$
-N(z, V_z) = P(z, V_z) \, B(z, V_z)
-$$
-
-Here $B$ is the smooth background density, and $P$ is a perturbation of the background.
-`phasmix-mock` represents this model through `MockModel` which is constructed by two arguments,
-`background` and `signal` which represent the background and the perturbation, respectively.
-The example uses a `GaussianComponent` for $B$ and an
-`AlinderComponent` for $P$. The spiral's `alpha` sets its amplitude, `b` and
-`c` control its winding, `theta0` sets its angular offset in radians and `scale_factor`
-relates the velocity $V_z$ to the height $z$.
-
-```python
-import numpy as np
-
-from phasmock.component import AlinderComponent, GaussianComponent
-from phasmock.mock import MockModel
-
-background = GaussianComponent(x_scale=0.4, y_scale=25.0, amplitude=1.0, variance=1.0)
-spiral = AlinderComponent(
-    alpha=0.3, b=0.05, c=0.01, theta0=0.0, scale_factor=50.0, rho=0.2
-)
-model = MockModel(background=[background], signal=[spiral])
-
-# 257 edges define 256 bins along each axis.
-z_edges = np.linspace(-1.5, 1.5, 257)
-vz_edges = np.linspace(-80.0, 80.0, 257)
-particles = model.mock_particles(10_000, z_edges, vz_edges, rng=2023)
-print(particles.x[:5], particles.y[:5])
-```
-
-`particles.x` contains vertical positions (`z`) and `particles.y` contains
-vertical velocities (`Vz`). The sampler selects cells according to their
-densities specified by the background and perturbation and then scatters
-particles within them.
-
-The model is not limited to a single background and a single spiral component, meaning
-you can pass multiple background components or multiple spiral components or even no spiral
-components.
-
-Instead of generating particles, if you only need a number density grid you can also just
-call `mock_grid`
-
-```python
-data = model.mock_grid(z_edges, vz_edges)
-density = data.density
-background = data.background
-```
-
-The `density` field gives the normalised 2D density array while the `background` field gives
-the background density without any perturbation.
-
-## Recipes
-
-A recipe records how to build a `MockModel` and sample it. You can create one
-in Python or load it from YAML.
-It stores the background and signal components and their parameters, together
-with the grid bounds, bin counts, particle count, and RNG seed. Sharing the
-recipe lets someone else regenerate the sample from those settings.
-See the [YAML recipe reference](docs/recipe-v1.md) for the fields, component
-parameters, and defaults.
-
-### Loading a recipe
-
-The [two-arm recipe](examples/two-arm.yaml) models a two-arm phase spiral with
-a Gaussian background. The recipe is loaded with `MockRecipe.from_yaml` and then the particles
-are generated by calling `generate` on the loaded recipe.
-
-```python
-from phasmock.recipe import MockRecipe
-
-recipe = MockRecipe.from_yaml("two-arm.yaml")
-particles = recipe.generate()
-
-print(particles.x.size)  # 10000
-print(particles.x[:5], particles.y[:5])
-```
-
-The recipe uses the same grid sampler, named `grid-jitter-v1` in YAML.
-
-### Construct a recipe in Python
-
-A recipe can be constructed by passing in a `MockModel`,
-the grid edges, and the particle count to `MockRecipe`.
-Use `RngSpec` to specify the random number generator and seed, then call
-`save_yaml()` to write the recipe to disk.
-
-```python
-from phasmock.recipe import MockRecipe, RngSpec
-
-recipe = MockRecipe(
-    model=model,
-    num_samples=10_000,
-    x_edges=z_edges,
-    y_edges=vz_edges,
-    rng=RngSpec(kind="PCG64", seed=2023),
-    description="A single-arm phase spiral with a Gaussian background.",
-)
-recipe.save_yaml("my-one-arm.yaml")
-```
+Pass `--output recipes.png` to save the figure.
