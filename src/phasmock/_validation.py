@@ -18,7 +18,6 @@ __all__: Final[list[str]] = [
     "validate_array_positive",
     "validate_bin_edges",
     "validate_common_shape",
-    "validate_dtype",
     "validate_finite",
     "validate_ndim",
     "validate_nonnegative",
@@ -186,24 +185,6 @@ def validate_ndim(name: str, arr: np.ndarray, *, ndim: int) -> None:
     """
     if arr.ndim != ndim:
         msg = f"`{name}` must be a {ndim}-dim array: {arr.ndim} != {ndim}"
-        raise ValueError(msg)
-
-
-def validate_dtype[T: np.generic](name: str, arr: np.ndarray, *, dtype: np.dtype[T] | type[T]) -> None:
-    """Validate the dtype of an array.
-
-    Parameters
-    ----------
-    name : str
-        The name of the array.
-    arr : ndarray
-        The array to check.
-    dtype : dtype or type
-        The required dtype or its NumPy scalar type.
-
-    """
-    if arr.dtype != dtype:
-        msg = f"`{name}` must be an array with dtype {dtype}: {arr.dtype} != {dtype}"
         raise ValueError(msg)
 
 

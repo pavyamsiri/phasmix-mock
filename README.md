@@ -36,11 +36,11 @@ each action to preserve the intrinsic action distribution.
 For Frankel, set `m` in the model parameters to choose the number of arms for
 a single event. The default is `m: 1`.
 
-`phasmock.recipe.load_recipe()` accepts either version. Version 1 recipes,
-such as [the two-arm example](examples/two-arm.yaml), use the original
-`grid-jitter-v1` sampler and return legacy mock particles.
+This release reads version 2 recipes. Use [v0.1.0][legacy-readme] to run a
+version 1 recipe. The [two-arm example](examples/two-arm.yaml) shows how to
+configure the physical Alinder model with two arms on a version 2 grid.
 
-Plot the legacy grid, version 2 continuous, and version 2 grid examples together:
+Plot the three bundled recipes together:
 
 ```bash
 uv run python examples/sample_recipes.py

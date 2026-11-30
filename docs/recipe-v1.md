@@ -2,8 +2,10 @@
 
 phasmix-mock v0.1.0 reads version 1 recipes with `MockRecipe.from_yaml()`.
 A recipe specifies the components of the model, the sampling grid, and the
-random number generator. The [two-arm recipe](../examples/two-arm.yaml) is a
-complete example.
+random number generator. The [two-arm recipe from the v0.1.0 tag][two-arm-v1]
+is a complete example.
+
+[two-arm-v1]: https://github.com/pavyamsiri/phasmix-mock/blob/v0.1.0/examples/two-arm.yaml
 
 ## Top-level fields
 

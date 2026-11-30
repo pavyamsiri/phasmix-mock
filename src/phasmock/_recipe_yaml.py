@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     from strictyaml.yamllocation import YAMLChunk
 
-    from phasmock._recipe_types import ModelRecipeData, ParsedRecipeData
+    from phasmock._recipe_types import ModelRecipeData
 
 
 class _TaggedSchema(Validator):
@@ -48,62 +48,6 @@ class _TaggedSchema(Validator):
             }
         )
         return component_schema.to_yaml(component)
-
-
-def recipe_schema() -> strictyaml.Map:
-    """Build the version-1 recipe schema for ``strictyaml.load``.
-
-    Returns
-    -------
-    schema : strictyaml.Map
-        The schema.
-
-    """
-    component = _TaggedSchema(
-        {
-            "gaussian-v1": strictyaml.Map(
-                {
-                    "x_scale": strictyaml.Float(),
-                    "y_scale": strictyaml.Float(),
-                    "amplitude": strictyaml.Float(),
-                    "variance": strictyaml.Float(),
-                    strictyaml.Optional("x_offset", default=0.0): strictyaml.Float(),
-                    strictyaml.Optional("y_offset", default=0.0): strictyaml.Float(),
-                }
-            ),
-            "alinder-v1": strictyaml.Map(
-                {
-                    "alpha": strictyaml.Float(),
-                    "b": strictyaml.Float(),
-                    "c": strictyaml.Float(),
-                    "theta0": strictyaml.Float(),
-                    "scale_factor": strictyaml.Float(),
-                    "rho": strictyaml.Float(),
-                    strictyaml.Optional("winding", default=1): strictyaml.Enum([-1, 1], item_validator=strictyaml.Int()),
-                    strictyaml.Optional("flattening_strength", default=0.1): (strictyaml.Float()),
-                }
-            ),
-        }
-    )
-    axis = strictyaml.Map({"min": strictyaml.Float(), "max": strictyaml.Float(), "bins": strictyaml.Int()})
-    return strictyaml.Map(
-        {
-            "format": strictyaml.Enum(["phasmix"]),
-            "version": strictyaml.Enum([1], item_validator=strictyaml.Int()),
-            "sampler": strictyaml.Enum(["grid-jitter-v1"]),
-            "grid": strictyaml.Map({"x": axis, "y": axis}),
-            "background": strictyaml.Seq(component),
-            "signal": strictyaml.Seq(component) | strictyaml.EmptyList(),
-            "sampling": strictyaml.Map(
-                {
-                    "count": strictyaml.Int(),
-                    "seed": strictyaml.Int(),
-                    "bit_generator": strictyaml.Enum(["PCG64"]),
-                }
-            ),
-            strictyaml.Optional("metadata"): strictyaml.MapPattern(strictyaml.Str(), strictyaml.Str()),
-        }
-    )
 
 
 def model_recipe_schema(sampler: Literal["continuous-v2", "grid-jitter-v2"]) -> strictyaml.Map:
@@ -198,20 +142,22 @@ def model_recipe_schema(sampler: Literal["continuous-v2", "grid-jitter-v2"]) -> 
     return strictyaml.Map(fields)
 
 
-def load_recipe_data(path: str | PathLike[str]) -> ParsedRecipeData | ModelRecipeData:
-    """Read a YAML recipe and validate it against its version and sampler."""
+def load_recipe_data(path: str | PathLike[str]) -> ModelRecipeData:
+    """Read a YAML recipe and validate it against the version-2 sampler schema."""
     contents = Path(path).read_text(encoding="utf-8")
     header = strictyaml.MapCombined(
         {
-            "version": strictyaml.Enum([1, 2], item_validator=strictyaml.Int()),
+            "version": strictyaml.Int(),
             "sampler": strictyaml.Str(),
         },
         strictyaml.Str(),
         strictyaml.Any(),
     )
     data = strictyaml.load(contents, header)
-    if data["version"].data == 1:
-        return cast("ParsedRecipeData", strictyaml.load(contents, recipe_schema()).data)
+    version = data["version"].data
+    if version != 2:
+        msg = f"Unsupported recipe version {version!r}. This release requires version 2."
+        raise ValueError(msg)
 
     sampler = data["sampler"].data
     if sampler == "continuous-v2":
@@ -225,31 +171,3 @@ def load_recipe_data(path: str | PathLike[str]) -> ParsedRecipeData | ModelRecip
 def model_recipe_document(data: ModelRecipeData) -> strictyaml.YAML:
     """Validate a version-2 recipe dictionary and create its YAML document."""
     return strictyaml.as_document(data, model_recipe_schema(data["sampler"]))
-
-
-def from_yaml(path: str | PathLike[str]) -> ParsedRecipeData:
-    """Parse and validate a YAML file into its typed dictionary form.
-
-    Parameters
-    ----------
-    path : str | PathLike[str]
-        The path to the YAML file.
-
-    Returns
-    -------
-    data : ParsedRecipeData
-        The validated recipe data.
-
-    """
-    path = Path(path)
-    with path.open(mode="r") as file:
-        contents = file.read()
-
-    # The schema validates the shape, values and defaults represented here.
-    return cast("ParsedRecipeData", strictyaml.load(contents, recipe_schema()).data)
-
-
-def save_yaml(data: ParsedRecipeData, path: str | PathLike[str]) -> None:
-    """Serialize validated recipe data to a YAML file."""
-    contents = strictyaml.as_document(data, recipe_schema()).as_yaml()
-    _ = Path(path).write_text(contents, encoding="utf-8")

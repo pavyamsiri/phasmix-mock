@@ -5,22 +5,20 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from phasmock.component import AlinderComponent as LegacyArm
 from phasmock.models import ActionAngle, Alinder, AlinderSpiral, ExponentialAction, GaussianComponent, GaussianMixture, ZVz
 
 
-def test_physical_maximum_matches_legacy_arms() -> None:
-    """Physical Alinder evaluates the legacy pointwise maximum."""
+def test_physical_density_uses_strongest_arm() -> None:
+    """Physical Alinder uses the maximum of the single-arm densities."""
     first = AlinderSpiral(alpha=0.5, b=0.2, c=0.1, rho=0.1, theta0=0.0)
     second = replace(first, theta0=np.pi)
     background = GaussianMixture(components=(GaussianComponent(weight=1.0, sigma_z=0.5, sigma_vz=15.0),))
     model = Alinder.zvz(spiral=(first, second), background=background, scale_factor=35.0)
     points = ZVz(z=np.linspace(-1.0, 1.0, 11), vz=np.linspace(-15.0, 20.0, 11))
 
-    legacy = [
-        LegacyArm(alpha=arm.alpha, b=arm.b, c=arm.c, rho=arm.rho, theta0=arm.theta0, scale_factor=35.0) for arm in (first, second)
-    ]
-    expected = background.density(points) * np.maximum(legacy[0](points.z, points.vz), legacy[1](points.z, points.vz))
+    first_density = Alinder.zvz(spiral=first, background=background, scale_factor=35.0).density(points)
+    second_density = Alinder.zvz(spiral=second, background=background, scale_factor=35.0).density(points)
+    expected = np.maximum(first_density, second_density)
     np.testing.assert_allclose(model.density(points), expected)
     assert model.sample(64, rng=42).points.z.size == 64
 

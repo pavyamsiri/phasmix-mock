@@ -7,7 +7,7 @@ import pytest
 from strictyaml import YAMLValidationError
 
 from phasmock.models import ActionAngle, Frankel, ZVz
-from phasmock.recipe import MockRecipe, ModelRecipe, load_recipe
+from phasmock.recipe import ModelRecipe, load_recipe
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
@@ -127,22 +127,12 @@ def test_sampler_grid_mismatch(tmp_path: Path, sampler: str, grid: str) -> None:
         _ = load_recipe(source)
 
 
-def test_version_one_dispatch(tmp_path: Path) -> None:
-    """Version-1 dispatch and serialization preserve the legacy output."""
-    path = EXAMPLES / "two-arm.yaml"
-    recipe = load_recipe(path)
-    assert isinstance(recipe, MockRecipe)
-    legacy = MockRecipe.from_yaml(path).generate()
-    points = recipe.generate()
-    np.testing.assert_array_equal(points.x, legacy.x)
-    np.testing.assert_array_equal(points.y, legacy.y)
-    target = tmp_path / "legacy.yaml"
-    recipe.save_yaml(target)
-    reloaded = load_recipe(target)
-    assert isinstance(reloaded, MockRecipe)
-    reloaded_points = reloaded.generate()
-    np.testing.assert_array_equal(reloaded_points.x, legacy.x)
-    np.testing.assert_array_equal(reloaded_points.y, legacy.y)
+def test_version_one_rejected(tmp_path: Path) -> None:
+    """Report the unsupported recipe version before validating model fields."""
+    source = tmp_path / "v1.yaml"
+    _ = source.write_text("format: phasmix\nversion: 1\nsampler: grid-jitter-v1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Unsupported recipe version 1"):
+        _ = load_recipe(source)
 
 
 def test_multiple_arms_round_trip(tmp_path: Path) -> None:

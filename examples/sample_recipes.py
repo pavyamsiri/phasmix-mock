@@ -1,5 +1,5 @@
 # ruff: noqa: INP001
-"""Plot particles from legacy and version-2 YAML recipes.
+"""Plot particles from version-2 YAML recipes.
 
 Run with `uv run python examples/sample_recipes.py`. Pass YAML paths to plot
 your own recipes, or pass `--output recipes.png` to save the figure.
@@ -13,7 +13,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 
 from phasmock.models import ActionAngle, ActionAngleTransforms, Frankel
-from phasmock.recipe import MockRecipe, load_recipe
+from phasmock.recipe import load_recipe
 
 
 def main() -> None:
@@ -35,25 +35,20 @@ def main() -> None:
 
     for index, path in enumerate(paths, start=1):
         recipe = load_recipe(path)
-        if isinstance(recipe, MockRecipe):
-            particles = recipe.generate()
-            first, second = particles.x, particles.y
-            xlabel, ylabel = r"$z$", r"$v_z$"
-        else:
-            points = recipe.generate().points
-            model = recipe.model
-            if isinstance(points, ActionAngle):
-                if isinstance(model, Frankel):
-                    frequency = ActionAngleTransforms(relation=model.relation).to_frequency_angle(points)
-                    first, second = frequency.thetaz, frequency.omegaz
-                    xlabel, ylabel = r"$\theta_z$", r"$\Omega_z$"
-                else:
-                    cartesian = ActionAngle.to_cartesian(points)
-                    first, second = cartesian.xz, cartesian.yz
-                    xlabel, ylabel = r"$X_z$", r"$Y_z$"
+        points = recipe.generate().points
+        model = recipe.model
+        if isinstance(points, ActionAngle):
+            if isinstance(model, Frankel):
+                frequency = ActionAngleTransforms(relation=model.relation).to_frequency_angle(points)
+                first, second = frequency.thetaz, frequency.omegaz
+                xlabel, ylabel = r"$\theta_z$", r"$\Omega_z$"
             else:
-                first, second = points.z, points.vz
-                xlabel, ylabel = r"$z$", r"$v_z$"
+                cartesian = ActionAngle.to_cartesian(points)
+                first, second = cartesian.xz, cartesian.yz
+                xlabel, ylabel = r"$X_z$", r"$Y_z$"
+        else:
+            first, second = points.z, points.vz
+            xlabel, ylabel = r"$z$", r"$v_z$"
 
         ax = fig.add_subplot(1, len(paths), index)
         ax.hexbin(first, second, gridsize=45, mincnt=1, cmap="viridis")  # pyright: ignore[reportUnknownMemberType]
