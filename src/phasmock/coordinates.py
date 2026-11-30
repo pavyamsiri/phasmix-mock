@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
-import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import numpy as np
+
+from phasmock._validation import (
+    validate_array_finite,
+    validate_array_nonnegative,
+    validate_array_positive,
+    validate_common_shape,
+    validate_ndim,
+)
 
 if TYPE_CHECKING:
     from typing import Final, Self
@@ -64,9 +71,10 @@ class ZVz:
 
     def __post_init__(self) -> None:
         """Validate fields."""
-        _validate_same_shape(self)
-        _validate_finite("z", self.z)
-        _validate_finite("vz", self.vz)
+        validate_ndim("z", self.z, ndim=1)
+        validate_common_shape(("z", self.z), ("vz", self.vz))
+        validate_array_finite("z", self.z)
+        validate_array_finite("vz", self.vz)
 
     def first_axis(self) -> onp.Array1D[np.float64]:
         """Return the 'first' axis."""
@@ -114,9 +122,10 @@ class ActionAngle:
 
     def __post_init__(self) -> None:
         """Validate fields."""
-        _validate_same_shape(self)
-        _validate_nonnegative("jz", self.jz)
-        _validate_finite("thetaz", self.thetaz)
+        validate_ndim("jz", self.jz, ndim=1)
+        validate_common_shape(("jz", self.jz), ("thetaz", self.thetaz))
+        validate_array_nonnegative("jz", self.jz)
+        validate_array_finite("thetaz", self.thetaz)
 
     @staticmethod
     def to_cartesian(points: ActionAngle) -> ActionCartesian:
@@ -185,9 +194,10 @@ class ActionCartesian:
 
     def __post_init__(self) -> None:
         """Validate fields."""
-        _validate_same_shape(self)
-        _validate_finite("xz", self.xz)
-        _validate_finite("yz", self.yz)
+        validate_ndim("xz", self.xz, ndim=1)
+        validate_common_shape(("xz", self.xz), ("yz", self.yz))
+        validate_array_finite("xz", self.xz)
+        validate_array_finite("yz", self.yz)
 
     @staticmethod
     def to_action_angle(points: ActionCartesian) -> ActionAngle:
@@ -256,9 +266,10 @@ class FrequencyAngle:
 
     def __post_init__(self) -> None:
         """Validate fields."""
-        _validate_same_shape(self)
-        _validate_positive("omegaz", self.omegaz)
-        _validate_finite("thetaz", self.thetaz)
+        validate_ndim("omegaz", self.omegaz, ndim=1)
+        validate_common_shape(("omegaz", self.omegaz), ("thetaz", self.thetaz))
+        validate_array_positive("omegaz", self.omegaz)
+        validate_array_finite("thetaz", self.thetaz)
 
     def first_axis(self) -> onp.Array1D[np.float64]:
         """Return the 'first' axis."""
@@ -286,80 +297,6 @@ class FrequencyAngle:
 
         """
         return cls(omegaz=first, thetaz=second)
-
-
-def _validate_positive(name: str, values: onp.Array1D[np.float64]) -> None:
-    """Validate that `name` has only positive `values`.
-
-    Parameters
-    ----------
-    name : str
-        The name of the values.
-    values : Array1D[f64]
-        The values to test.
-
-    """
-    valid = values > 0.0
-    if np.count_nonzero(valid) != values.size:
-        msg = f"{name} must all be positive!"
-        raise ValueError(msg)
-
-
-def _validate_nonnegative(name: str, values: onp.Array1D[np.float64]) -> None:
-    """Validate that `name` has only non-negative `values`.
-
-    Parameters
-    ----------
-    name : str
-        The name of the values.
-    values : Array1D[f64]
-        The values to test.
-
-    """
-    valid = values >= 0.0
-    if np.count_nonzero(valid) != values.size:
-        msg = f"{name} must all be non-negative!"
-        raise ValueError(msg)
-
-
-def _validate_finite(name: str, values: onp.Array1D[np.float64]) -> None:
-    """Validate that `name` has only finite values.
-
-    Parameters
-    ----------
-    name : str
-        The name of the values.
-    values : Array1D[f64]
-        The values to test.
-
-    """
-    valid = np.isfinite(values)
-    if np.count_nonzero(valid) != values.size:
-        msg = f"{name} must all be finite!"
-        raise ValueError(msg)
-
-
-def _validate_same_shape(points: ZVz | ActionAngle | ActionCartesian | FrequencyAngle) -> None:
-    """Validate that all attributes (assumed to be arrays) have the same shape.
-
-    Parameters
-    ----------
-    points : ZVz, ActionAngle, ActionCartesian, FrequencyAngle
-        The points which is an instance of one of the four classes.
-
-    """
-    first, *rest = dataclasses.fields(points)
-    expected = getattr(points, first.name).shape
-
-    if len(expected) != 1:
-        msg = f"{first.name} must be 1D!"
-        raise ValueError(msg)
-
-    for field in rest:
-        actual = getattr(points, field.name).shape
-        if actual != expected:
-            msg = f"{field.name} has shape {actual}, expected {expected} to match {first.name}"
-            raise ValueError(msg)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 import numpy as np
 from scipy import special
 
+from phasmock._validation import validate_finite, validate_nonnegative, validate_positive, validate_unit_factor
 from phasmock.catalogue import ParticleCatalogue
 from phasmock.coordinates import ActionAngle, Points, ZVz
 from phasmock.models.grid import ModelGrid
@@ -58,14 +59,14 @@ class AlinderSpiral:
 
     def __post_init__(self) -> None:
         """Validate fields."""
-        _validate_positive("b", self.b)
-        _validate_positive("flattening_strength", self.flattening_strength)
+        validate_positive("b", self.b)
+        validate_positive("flattening_strength", self.flattening_strength)
 
-        _validate_unit_factor("alpha", self.alpha)
-        _validate_nonnegative("c", self.c)
-        _validate_nonnegative("rho", self.rho)
+        validate_unit_factor("alpha", self.alpha)
+        validate_nonnegative("c", self.c)
+        validate_nonnegative("rho", self.rho)
 
-        _validate_finite("theta0", self.theta0)
+        validate_finite("theta0", self.theta0)
 
         if self.winding not in (-1, 1):
             msg = "`winding` must be either -1 or 1."
@@ -191,7 +192,7 @@ class _AlinderZVz:
 
     def __post_init__(self) -> None:
         """Validate fields."""
-        _validate_positive("scale_factor", self.scale_factor)
+        validate_positive("scale_factor", self.scale_factor)
 
     def modulation(self, points: ZVz) -> onp.Array1D[np.float64]:
         """Calculate the spiral perturbation.
@@ -247,7 +248,7 @@ class _AlinderZVz:
 
         """
         if max_retries is not None:
-            _validate_nonnegative("max_retries", max_retries)
+            validate_nonnegative("max_retries", max_retries)
         _rng: np.random.Generator = rng if isinstance(rng, np.random.Generator) else np.random.default_rng(rng)
 
         z: onp.Array1D[np.float64] = np.empty(num_particles, dtype=np.float64)
@@ -345,7 +346,7 @@ class _AlinderActionAngle:
 
         """
         if max_retries is not None:
-            _validate_nonnegative("max_retries", max_retries)
+            validate_nonnegative("max_retries", max_retries)
         _rng: np.random.Generator = rng if isinstance(rng, np.random.Generator) else np.random.default_rng(rng)
 
         jz: onp.Array1D[np.float64] = self.background.sample(num_particles, rng=_rng)
@@ -473,67 +474,3 @@ class Alinder[P: Points]:
 
         """
         return Alinder(_variant=_AlinderActionAngle(spiral=spiral, background=background))
-
-
-def _validate_unit_factor(name: str, value: float) -> None:
-    """Validate `name` is in [0, 1].
-
-    Parameters
-    ----------
-    name : str
-        The name of the value.
-    value : float
-        The value to check.
-
-    """
-    if not np.isfinite(value) or not (value >= 0.0 and value <= 1.0):
-        msg = f"`{name}` must be in [0, 1]."
-        raise ValueError(msg)
-
-
-def _validate_positive(name: str, value: float) -> None:
-    """Validate `name` is positive and finite.
-
-    Parameters
-    ----------
-    name : str
-        The name of the value.
-    value : float
-        The value to check.
-
-    """
-    if not np.isfinite(value) or value <= 0.0:
-        msg = f"`{name}` must be positive: {value} !> 0.0"
-        raise ValueError(msg)
-
-
-def _validate_nonnegative(name: str, value: float) -> None:
-    """Validate `name` is non-negative and finite.
-
-    Parameters
-    ----------
-    name : str
-        The name of the value.
-    value : float
-        The value to check.
-
-    """
-    if not np.isfinite(value) or value < 0.0:
-        msg = f"`{name}` must be non-negative: {value} !>= 0.0"
-        raise ValueError(msg)
-
-
-def _validate_finite(name: str, value: float) -> None:
-    """Validate `name` is finite.
-
-    Parameters
-    ----------
-    name : str
-        The name of the value.
-    value : float
-        The value to check.
-
-    """
-    if not np.isfinite(value):
-        msg = f"`{name}` must be finite: {value} is not finite."
-        raise ValueError(msg)

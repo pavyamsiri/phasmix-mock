@@ -16,6 +16,8 @@ from typing import (
 import numpy as np
 from scipy import special
 
+from phasmock._validation import validate_finite, validate_nonnegative, validate_positive
+
 if TYPE_CHECKING:
     from optype import numpy as onp
 
@@ -79,16 +81,16 @@ class GaussianComponent(Component):
         """Validate attributes."""
 
         # Ensure lengths are positive
-        _validate_positive("x_scale", self.x_scale)
-        _validate_positive("y_scale", self.y_scale)
-        _validate_positive("variance", self.variance)
+        validate_positive("x_scale", self.x_scale)
+        validate_positive("y_scale", self.y_scale)
+        validate_positive("variance", self.variance)
 
         # Ensure amplitude is not negative
-        _validate_nonnegative("amplitude", self.amplitude)
+        validate_nonnegative("amplitude", self.amplitude)
 
         # Ensure offsets are at least finite
-        _validate_finite("x_offset", self.x_offset)
-        _validate_finite("y_offset", self.y_offset)
+        validate_finite("x_offset", self.x_offset)
+        validate_finite("y_offset", self.y_offset)
 
     @override
     def __call__[ShapeT: tuple[Any, ...]](
@@ -138,15 +140,15 @@ class AlinderComponent(Component):
     def __post_init__(self) -> None:
         """Validate attributes."""
 
-        _validate_positive("b", self.b)
-        _validate_positive("scale_factor", self.scale_factor)
-        _validate_positive("flattening_strength", self.flattening_strength)
+        validate_positive("b", self.b)
+        validate_positive("scale_factor", self.scale_factor)
+        validate_positive("flattening_strength", self.flattening_strength)
 
-        _validate_nonnegative("alpha", self.alpha)
-        _validate_nonnegative("c", self.c)
-        _validate_nonnegative("rho", self.rho)
+        validate_nonnegative("alpha", self.alpha)
+        validate_nonnegative("c", self.c)
+        validate_nonnegative("rho", self.rho)
 
-        _validate_finite("theta0", self.theta0)
+        validate_finite("theta0", self.theta0)
 
         if self.winding not in (-1, 1):
             msg = "`winding` must be either -1 or 1."
@@ -214,24 +216,6 @@ class AlinderComponent(Component):
         # NOTE: `__getitem__` returns `Any` even though for Array1D[T] it should be T
         phase = self.spiral_phase(r_test_arr)[0]  # pyright: ignore[reportAny]
         return float(cast("np.float64", phase) + self.theta0)
-
-
-def _validate_positive(name: str, value: float) -> None:
-    if not np.isfinite(value) or value <= 0.0:
-        msg = f"`{name}` must be positive: {value} !> 0.0"
-        raise ValueError(msg)
-
-
-def _validate_nonnegative(name: str, value: float) -> None:
-    if not np.isfinite(value) or value < 0.0:
-        msg = f"`{name}` must be non-negative: {value} !>= 0.0"
-        raise ValueError(msg)
-
-
-def _validate_finite(name: str, value: float) -> None:
-    if not np.isfinite(value):
-        msg = f"`{name}` must be finite: {value} is not finite."
-        raise ValueError(msg)
 
 
 if __name__ == "__main__":

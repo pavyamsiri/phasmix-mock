@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from phasmock._validation import validate_finite, validate_positive
 from phasmock.coordinates import ZVz
 
 if TYPE_CHECKING:
@@ -46,11 +47,11 @@ class GaussianComponent:
 
     def __post_init__(self) -> None:
         """Validate fields."""
-        _validate_positive("weight", self.weight)
-        _validate_positive("sigma_z", self.sigma_z)
-        _validate_positive("sigma_vz", self.sigma_vz)
-        _validate_finite("mean_z", self.mean_z)
-        _validate_finite("mean_vz", self.mean_vz)
+        validate_positive("weight", self.weight)
+        validate_positive("sigma_z", self.sigma_z)
+        validate_positive("sigma_vz", self.sigma_vz)
+        validate_finite("mean_z", self.mean_z)
+        validate_finite("mean_vz", self.mean_vz)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -170,7 +171,7 @@ class ExponentialAction:
 
     def __post_init__(self) -> None:
         """Validate fields."""
-        _validate_positive("scale", self.scale)
+        validate_positive("scale", self.scale)
 
     def density(self, jz: onp.Array1D[np.float64]) -> onp.Array1D[np.float64]:
         """Evaluate the probability density at the given actions Jz.
@@ -211,51 +212,3 @@ class ExponentialAction:
 
         jz: onp.Array1D[np.float64] = _rng.exponential(scale=self.scale, size=num_particles)
         return jz
-
-
-def _validate_positive(name: str, value: float) -> None:
-    """Validate `name` is positive and finite.
-
-    Parameters
-    ----------
-    name : str
-        The name of the value.
-    value : float
-        The value to check.
-
-    """
-    if not (value > 0.0) or not np.isfinite(value):
-        msg = f"{name} must be positive and finite!"
-        raise ValueError(msg)
-
-
-def _validate_nonnegative(name: str, value: float) -> None:
-    """Validate `name` is non-negative.
-
-    Parameters
-    ----------
-    name : str
-        The name of the value.
-    value : float
-        The value to check.
-
-    """
-    if not (value >= 0.0) or not np.isfinite(value):
-        msg = f"{name} must be non-negative!"
-        raise ValueError(msg)
-
-
-def _validate_finite(name: str, value: float) -> None:
-    """Validate `name` is finite.
-
-    Parameters
-    ----------
-    name : str
-        The name of the value.
-    value : float
-        The value to check.
-
-    """
-    if not np.isfinite(value):
-        msg = f"{name} must be finite!"
-        raise ValueError(msg)
