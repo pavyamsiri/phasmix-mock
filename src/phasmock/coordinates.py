@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 import numpy as np
 
 if TYPE_CHECKING:
-    from typing import Final
+    from typing import Final, Self
 
     from optype import numpy as onp
 
@@ -26,6 +26,25 @@ class Points(Protocol):
         """Return the 'second' axis."""
         ...
 
+    @classmethod
+    def make(cls, first: onp.Array1D[np.float64], second: onp.Array1D[np.float64]) -> Self:
+        """Construct the points.
+
+        Parameters
+        ----------
+        first : Array1D[f64]
+            The coordinates along the first axis.
+        second : Array1D[f64]
+            The coordinates along the second axis.
+
+        Returns
+        -------
+        points : Points
+            The constructed points.
+
+        """
+        ...
+
 
 @dataclass(frozen=True, kw_only=True)
 class ZVz:
@@ -40,14 +59,14 @@ class ZVz:
 
     """
 
+    z: onp.Array1D[np.float64]
+    vz: onp.Array1D[np.float64]
+
     def __post_init__(self) -> None:
         """Validate fields."""
         _validate_same_shape(self)
         _validate_finite("z", self.z)
         _validate_finite("vz", self.vz)
-
-    z: onp.Array1D[np.float64]
-    vz: onp.Array1D[np.float64]
 
     def first_axis(self) -> onp.Array1D[np.float64]:
         """Return the 'first' axis."""
@@ -56,6 +75,25 @@ class ZVz:
     def second_axis(self) -> onp.Array1D[np.float64]:
         """Return the 'second' axis."""
         return self.vz
+
+    @classmethod
+    def make(cls, first: onp.Array1D[np.float64], second: onp.Array1D[np.float64]) -> Self:
+        """Construct the points.
+
+        Parameters
+        ----------
+        first : Array1D[f64]
+            The coordinates along the first axis.
+        second : Array1D[f64]
+            The coordinates along the second axis.
+
+        Returns
+        -------
+        points : Points
+            The constructed points.
+
+        """
+        return cls(z=first, vz=second)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -109,6 +147,25 @@ class ActionAngle:
         """Return the 'second' axis."""
         return self.thetaz
 
+    @classmethod
+    def make(cls, first: onp.Array1D[np.float64], second: onp.Array1D[np.float64]) -> Self:
+        """Construct the points.
+
+        Parameters
+        ----------
+        first : Array1D[f64]
+            The coordinates along the first axis.
+        second : Array1D[f64]
+            The coordinates along the second axis.
+
+        Returns
+        -------
+        points : Points
+            The constructed points.
+
+        """
+        return cls(jz=first, thetaz=second)
+
 
 @dataclass(frozen=True, kw_only=True)
 class ActionCartesian:
@@ -159,6 +216,25 @@ class ActionCartesian:
         """Return the 'second' axis."""
         return self.yz
 
+    @classmethod
+    def make(cls, first: onp.Array1D[np.float64], second: onp.Array1D[np.float64]) -> Self:
+        """Construct the points.
+
+        Parameters
+        ----------
+        first : Array1D[f64]
+            The coordinates along the first axis.
+        second : Array1D[f64]
+            The coordinates along the second axis.
+
+        Returns
+        -------
+        points : Points
+            The constructed points.
+
+        """
+        return cls(xz=first, yz=second)
+
 
 @dataclass(frozen=True, kw_only=True)
 class FrequencyAngle:
@@ -170,22 +246,18 @@ class FrequencyAngle:
     ----------
     omegaz : Array1D[f64]
         The vertical frequency Omegaz.
-    jz : Array1D[f64]
-        The vertical action Jz.
     thetaz : Array1D[f64]
         The vertical conjugate angle thetaz.
 
     """
 
     omegaz: onp.Array1D[np.float64]
-    jz: onp.Array1D[np.float64]
     thetaz: onp.Array1D[np.float64]
 
     def __post_init__(self) -> None:
         """Validate fields."""
         _validate_same_shape(self)
         _validate_positive("omegaz", self.omegaz)
-        _validate_nonnegative("jz", self.jz)
         _validate_finite("thetaz", self.thetaz)
 
     def first_axis(self) -> onp.Array1D[np.float64]:
@@ -196,24 +268,24 @@ class FrequencyAngle:
         """Return the 'second' axis."""
         return self.thetaz
 
-    @staticmethod
-    def to_harmonic_zvz(points: FrequencyAngle) -> ZVz:
-        """Convert frequencies and angles to z-Vz via a simple harmonic motion approximation.
+    @classmethod
+    def make(cls, first: onp.Array1D[np.float64], second: onp.Array1D[np.float64]) -> Self:
+        """Construct the points.
 
         Parameters
         ----------
-        points : FrequencyAngle
-            The points in frequency-angle space.
+        first : Array1D[f64]
+            The coordinates along the first axis.
+        second : Array1D[f64]
+            The coordinates along the second axis.
 
         Returns
         -------
-        transformed_points : ZVz
-            The points in the vertical z-Vz plane.
+        points : Points
+            The constructed points.
 
         """
-        z = np.sqrt(2.0 * points.jz / points.omegaz) * np.sin(points.thetaz)
-        vz = np.sqrt(2.0 * points.jz * points.omegaz) * np.cos(points.thetaz)
-        return ZVz(z=z, vz=vz)
+        return cls(omegaz=first, thetaz=second)
 
 
 def _validate_positive(name: str, values: onp.Array1D[np.float64]) -> None:
@@ -295,4 +367,4 @@ if __name__ == "__main__":
     zvz: Points = ZVz(z=np.array([1.0]), vz=np.array([0.0]))
     aa: Points = ActionAngle(jz=np.array([1.0]), thetaz=np.array([0.0]))
     ac: Points = ActionCartesian(xz=np.array([1.0]), yz=np.array([0.0]))
-    fa: Points = FrequencyAngle(omegaz=np.array([1.0]), thetaz=np.array([0.0]), jz=np.array([1.0]))
+    fa: Points = FrequencyAngle(omegaz=np.array([1.0]), thetaz=np.array([0.0]))

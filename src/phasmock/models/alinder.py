@@ -9,7 +9,8 @@ import numpy as np
 from scipy import special
 
 from phasmock.catalogue import ParticleCatalogue
-from phasmock.coordinates import ActionAngle, ZVz
+from phasmock.coordinates import ActionAngle, Points, ZVz
+from phasmock.models.grid import ModelGrid
 
 if TYPE_CHECKING:
     from typing import Final
@@ -120,7 +121,7 @@ class AlinderSpiral:
 
 
 @runtime_checkable
-class _AlinderVariant[P](Protocol):
+class _AlinderVariant[P: Points](Protocol):
     """Internal protocol to act as a unified interface for z-Vz and Xz-Yz spirals."""
 
     @property
@@ -373,7 +374,7 @@ class _AlinderActionAngle:
 
 
 @dataclass(frozen=True, kw_only=True)
-class Alinder[P]:
+class Alinder[P: Points]:
     """The Alinder phase spiral model."""
 
     _variant: _AlinderVariant[P]
@@ -422,6 +423,16 @@ class Alinder[P]:
         """
         points = self._variant.sample(num_particles, rng=rng, max_retries=max_retries)
         return ParticleCatalogue(points=points)
+
+    def on_grid(self, first_edges: onp.Array1D[np.float64], second_edges: onp.Array1D[np.float64]) -> ModelGrid[P]:
+        first_centres = 0.5 * (first_edges[:-1] + first_edges[1:])
+        second_centres = 0.5 * (second_edges[:-1] + second_edges[1:])
+        first_mesh, second_mesh = np.meshgrid(first_centres, second_centres)
+
+        points = self.point_type.make(first_mesh.ravel(), second_mesh.ravel())
+        density = self.density(points).reshape(first_mesh.shape)
+
+        return ModelGrid(density=density, first_edges=first_edges, second_edges=second_edges, point_type=self.point_type)
 
     @staticmethod
     def zvz(*, spiral: AlinderSpiral, background: GaussianMixture, scale_factor: float) -> Alinder[ZVz]:
