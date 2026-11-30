@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from strictyaml import YAMLValidationError
 
-from phasmock.models import ActionAngle, ZVz
+from phasmock.models import ActionAngle, Frankel, ZVz
 from phasmock.recipe import MockRecipe, ModelRecipe, load_recipe
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -162,3 +162,20 @@ def test_multiple_arms_round_trip(tmp_path: Path) -> None:
         recipe.generate().points.second_axis(),
         ModelRecipe.from_yaml(target).generate().points.second_axis(),
     )
+
+
+def test_frankel_harmonic_round_trip(tmp_path: Path) -> None:
+    """Preserve an explicit Frankel harmonic and its seeded grid sample."""
+    source = tmp_path / "two-arm-frankel.yaml"
+    contents = (EXAMPLES / "frankel-grid.yaml").read_text(encoding="utf-8")
+    contents = "".join(line for line in contents.splitlines(keepends=True) if not line.startswith("    m:"))
+    _ = source.write_text(contents.replace("  parameters:\n", "  parameters:\n    m: 2\n", 1), encoding="utf-8")
+    recipe = ModelRecipe.from_yaml(source)
+    assert isinstance(recipe.model, Frankel)
+    assert recipe.model.m == 2
+    target = tmp_path / "saved.yaml"
+    recipe.save_yaml(target)
+    reloaded = ModelRecipe.from_yaml(target)
+    assert isinstance(reloaded.model, Frankel)
+    assert reloaded.model.m == 2
+    np.testing.assert_array_equal(recipe.generate().points.second_axis(), reloaded.generate().points.second_axis())

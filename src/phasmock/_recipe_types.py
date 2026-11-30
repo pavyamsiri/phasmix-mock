@@ -116,6 +116,7 @@ class _FrankelParameters(TypedDict):
     offset: float
     background: _ActionBackground
     relation: _PowerLaw
+    m: NotRequired[int]
 
 
 class _PhysicalModel(TypedDict):

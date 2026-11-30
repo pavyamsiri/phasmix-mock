@@ -88,6 +88,7 @@ def build_model_and_generator(data: ModelRecipeData) -> tuple[RecipeModel, _Gene
                 offset=parameters["offset"],
                 background=ExponentialAction(**parameters["background"]),
                 relation=relation,
+                m=parameters.get("m", 1),
             )
             selected = _action_selection(selection, transforms=ActionAngleTransforms(relation=relation))
             return frankel, _generator(data, frankel, selected)

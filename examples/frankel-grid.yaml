@@ -7,6 +7,7 @@ model:
     amplitude: 0.8
     time: 0.65
     offset: 0.3
+    m: 2
     background:
       scale: 4.0
     relation:
@@ -44,7 +45,7 @@ selection:
     - 0.0
     - 6.283185307179586
 sampling:
-  count: 10000
+  count: 1000000
   seed: 2023
   bit_generator: PCG64
 metadata:

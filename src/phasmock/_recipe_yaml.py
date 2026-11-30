@@ -141,6 +141,7 @@ def model_recipe_schema(sampler: Literal["continuous-v2", "grid-jitter-v2"]) -> 
                     "amplitude": strictyaml.Float(),
                     "time": strictyaml.Float(),
                     "offset": strictyaml.Float(),
+                    strictyaml.Optional("m", default=1): strictyaml.Int(),
                     "background": exponential,
                     "relation": strictyaml.Map(
                         {

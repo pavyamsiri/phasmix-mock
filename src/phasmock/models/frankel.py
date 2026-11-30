@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from operator import index
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import numpy as np
@@ -207,11 +208,13 @@ class Frankel:
     time : float
         The elapsed time in units reciprocal to those of the frequency.
     offset : float
-        The phase at zero elapsed time, in radians.
+        The reference peak angle at zero elapsed time, in radians.
     background : ExponentialAction
         The unperturbed action distribution.
     relation : FrequencyRelation
         The relation from action to vertical orbital frequency.
+    m : int
+        The positive harmonic number, which gives the number of arms.
 
     """
 
@@ -220,12 +223,16 @@ class Frankel:
     offset: float
     background: ExponentialAction
     relation: FrequencyRelation
+    m: int = 1
 
     def __post_init__(self) -> None:
         """Validate fields."""
         validate_unit_factor("amplitude", self.amplitude)
         validate_nonnegative("time", self.time)
         validate_finite("offset", self.offset)
+        if isinstance(self.m, bool) or index(self.m) < 1:
+            msg = "`m` must be a positive integer."
+            raise ValueError(msg)
 
     @property
     def point_type(self) -> type[ActionAngle]:
@@ -293,7 +300,7 @@ class Frankel:
         )
 
     def _phase(self, jz: onp.Array1D[np.float64]) -> onp.Array1D[np.float64]:
-        """Compute the angle of peak density at each vertical action.
+        """Compute the reference peak angle at each vertical action.
 
         Parameters
         ----------
@@ -303,7 +310,7 @@ class Frankel:
         Returns
         -------
         phase : Array1D[f64]
-            The peak angles in radians, wrapped to [0, 2π).
+            One peak angle per action in radians, wrapped to [0, 2π).
 
         """
         omegaz = _frequencies(self.relation, jz)
@@ -326,7 +333,7 @@ class Frankel:
             The density multiplier at each relative angle.
 
         """
-        return 1.0 + self.amplitude * np.cos(psi)
+        return 1.0 + self.amplitude * np.cos(self.m * psi)
 
     def sample(
         self,

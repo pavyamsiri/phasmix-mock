@@ -23,6 +23,9 @@ of arm parameter mappings. The model uses the strongest arm modulation at
 each point. In action-angle coordinates, it normalizes that modulation at
 each action to preserve the intrinsic action distribution.
 
+For Frankel, set `m` in the model parameters to choose the number of arms for
+a single event. The default is `m: 1`.
+
 `phasmock.recipe.load_recipe()` accepts either version. Version 1 recipes,
 such as [the two-arm example](examples/two-arm.yaml), use the original
 `grid-jitter-v1` sampler and return legacy mock particles.
