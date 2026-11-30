@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import numpy as np
 
@@ -14,6 +14,17 @@ if TYPE_CHECKING:
     from optype import numpy as onp
 
 __all__: Final[list[str]] = ["ActionAngle", "ActionCartesian", "FrequencyAngle", "ZVz"]
+
+
+@runtime_checkable
+class Points(Protocol):
+    def first_axis(self) -> onp.Array1D[np.float64]:
+        """Return the 'first' axis."""
+        ...
+
+    def second_axis(self) -> onp.Array1D[np.float64]:
+        """Return the 'second' axis."""
+        ...
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -37,6 +48,14 @@ class ZVz:
 
     z: onp.Array1D[np.float64]
     vz: onp.Array1D[np.float64]
+
+    def first_axis(self) -> onp.Array1D[np.float64]:
+        """Return the 'first' axis."""
+        return self.z
+
+    def second_axis(self) -> onp.Array1D[np.float64]:
+        """Return the 'second' axis."""
+        return self.vz
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -82,6 +101,14 @@ class ActionAngle:
             yz=radius * np.sin(points.thetaz),
         )
 
+    def first_axis(self) -> onp.Array1D[np.float64]:
+        """Return the 'first' axis."""
+        return self.jz
+
+    def second_axis(self) -> onp.Array1D[np.float64]:
+        """Return the 'second' axis."""
+        return self.thetaz
+
 
 @dataclass(frozen=True, kw_only=True)
 class ActionCartesian:
@@ -124,6 +151,14 @@ class ActionCartesian:
         thetaz = np.arctan2(points.yz, points.xz)
         return ActionAngle(jz=jz, thetaz=thetaz)
 
+    def first_axis(self) -> onp.Array1D[np.float64]:
+        """Return the 'first' axis."""
+        return self.xz
+
+    def second_axis(self) -> onp.Array1D[np.float64]:
+        """Return the 'second' axis."""
+        return self.yz
+
 
 @dataclass(frozen=True, kw_only=True)
 class FrequencyAngle:
@@ -152,6 +187,14 @@ class FrequencyAngle:
         _validate_positive("omegaz", self.omegaz)
         _validate_nonnegative("jz", self.jz)
         _validate_finite("thetaz", self.thetaz)
+
+    def first_axis(self) -> onp.Array1D[np.float64]:
+        """Return the 'first' axis."""
+        return self.omegaz
+
+    def second_axis(self) -> onp.Array1D[np.float64]:
+        """Return the 'second' axis."""
+        return self.thetaz
 
     @staticmethod
     def to_harmonic_zvz(points: FrequencyAngle) -> ZVz:
@@ -245,3 +288,11 @@ def _validate_same_shape(points: ZVz | ActionAngle | ActionCartesian | Frequency
         if actual != expected:
             msg = f"{field.name} has shape {actual}, expected {expected} to match {first.name}"
             raise ValueError(msg)
+
+
+if __name__ == "__main__":
+    # Type checks for protocols
+    zvz: Points = ZVz(z=np.array([1.0]), vz=np.array([0.0]))
+    aa: Points = ActionAngle(jz=np.array([1.0]), thetaz=np.array([0.0]))
+    ac: Points = ActionCartesian(xz=np.array([1.0]), yz=np.array([0.0]))
+    fa: Points = FrequencyAngle(omegaz=np.array([1.0]), thetaz=np.array([0.0]), jz=np.array([1.0]))
