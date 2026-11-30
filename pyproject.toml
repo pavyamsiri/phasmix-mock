@@ -29,6 +29,7 @@ strictyaml-stubs = { git = "https://github.com/pavyamsiri/strictyaml-stubs.git" 
 [dependency-groups]
 dev = [
     "matplotlib>=3.10.9",
+    "pyqt6>=6.12.1",
     "pytest>=9.1.1",
 ]
 

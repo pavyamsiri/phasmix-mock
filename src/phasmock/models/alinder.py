@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 import numpy as np
 from scipy import special
 
+from phasmock._sampling import sample_selected, selection_probabilities
 from phasmock._validation import (
     validate_bin_edges,
     validate_finite,
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from optype import numpy as onp
 
     from phasmock.backgrounds import ExponentialAction, GaussianMixture
+    from phasmock.selection import Selection
 
 
 __all__: Final[list[str]] = ["Alinder", "AlinderSpiral"]
@@ -408,7 +410,13 @@ class Alinder[P: Points]:
         return self._variant.density(points)
 
     def sample(
-        self, num_particles: int, *, rng: np.random.Generator | int | None = None, max_retries: int | None = None
+        self,
+        num_particles: int,
+        *,
+        rng: np.random.Generator | int | None = None,
+        max_retries: int | None = None,
+        selection: Selection[P] | None = None,
+        max_selection_batches: int | None = 1_000,
     ) -> ParticleCatalogue[P]:
         """Sample particles from the model.
 
@@ -421,6 +429,11 @@ class Alinder[P: Points]:
         max_retries : int | None
             The maximum number of proposal batches, including the initial batch.
             If `None` is given, the number of batches is unlimited.
+        selection : Selection[P] or None
+            The optional selection applied to complete intrinsic draws.
+        max_selection_batches : int or None
+            The limit on batches of intrinsic draws when selection is supplied.
+            If `None` is given, the number of batches is unlimited.
 
         Returns
         -------
@@ -428,10 +441,27 @@ class Alinder[P: Points]:
             The sampled particle catalogue.
 
         """
-        points = self._variant.sample(num_particles, rng=rng, max_retries=max_retries)
+        if selection is None:
+            points = self._variant.sample(num_particles, rng=rng, max_retries=max_retries)
+        else:
+            generator = np.random.default_rng(rng)
+            points = sample_selected(
+                num_particles,
+                rng=generator,
+                point_type=self.point_type,
+                draw_intrinsic=lambda count: self._variant.sample(count, rng=generator, max_retries=max_retries),
+                selection=selection,
+                max_selection_batches=max_selection_batches,
+            )
         return ParticleCatalogue(points=points)
 
-    def on_grid(self, first_edges: onp.Array1D[np.float64], second_edges: onp.Array1D[np.float64]) -> ModelGrid[P]:
+    def on_grid(
+        self,
+        first_edges: onp.Array1D[np.float64],
+        second_edges: onp.Array1D[np.float64],
+        *,
+        selection: Selection[P] | None = None,
+    ) -> ModelGrid[P]:
         """Evaluate the model at the centres of native-coordinate bins.
 
         Parameters
@@ -441,6 +471,9 @@ class Alinder[P: Points]:
             For an action-angle model, these edges must be nonnegative.
         second_edges : Array1D[f64]
             The finite, strictly increasing bin edges along the second axis.
+        selection : Selection[P] or None
+            The optional selection evaluated at bin centres.
+            Jitter can cross a selection boundary inside a bin.
 
         Returns
         -------
@@ -458,9 +491,16 @@ class Alinder[P: Points]:
         first_mesh, second_mesh = np.meshgrid(first_centres, second_centres)
 
         points = self.point_type.make(first_mesh.ravel(), second_mesh.ravel())
-        density = self.density(points).reshape(first_mesh.shape)
+        density = self.density(points)
+        if selection is not None:
+            density = density * selection_probabilities(selection, points)
 
-        return ModelGrid(density=density, first_edges=first_edges, second_edges=second_edges, point_type=self.point_type)
+        return ModelGrid(
+            density=density.reshape(first_mesh.shape),
+            first_edges=first_edges,
+            second_edges=second_edges,
+            point_type=self.point_type,
+        )
 
     @staticmethod
     def zvz(*, spiral: AlinderSpiral, background: GaussianMixture, scale_factor: float) -> Alinder[ZVz]:

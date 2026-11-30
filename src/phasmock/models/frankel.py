@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import numpy as np
 
+from phasmock._sampling import sample_selected, selection_probabilities
 from phasmock._validation import (
     validate_array_finite,
     validate_array_nonnegative,
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from optype import numpy as onp
 
     from phasmock.backgrounds import ExponentialAction
+    from phasmock.selection import Selection
 
 
 __all__: Final[list[str]] = ["ActionAngleTransforms", "Frankel", "FrequencyRelation", "PowerLawRelation"]
@@ -247,7 +249,13 @@ class Frankel:
         psi = points.thetaz - self._phase(points.jz)
         return self.background.density(points.jz) * self._modulation(psi) / (2.0 * np.pi)
 
-    def on_grid(self, first_edges: onp.Array1D[np.float64], second_edges: onp.Array1D[np.float64]) -> ModelGrid[ActionAngle]:
+    def on_grid(
+        self,
+        first_edges: onp.Array1D[np.float64],
+        second_edges: onp.Array1D[np.float64],
+        *,
+        selection: Selection[ActionAngle] | None = None,
+    ) -> ModelGrid[ActionAngle]:
         """Evaluate the model at the centres of action-angle bins.
 
         Parameters
@@ -256,6 +264,9 @@ class Frankel:
             The finite, strictly increasing, nonnegative action bin edges.
         second_edges : Array1D[f64]
             The finite, strictly increasing angle bin edges.
+        selection : Selection[ActionAngle] or None
+            The optional selection evaluated at bin centres.
+            Jitter can cross a selection boundary inside a bin.
 
         Returns
         -------
@@ -271,8 +282,15 @@ class Frankel:
         thetaz_centres = second_edges[:-1] + 0.5 * second_widths
         jz, thetaz = np.meshgrid(jz_centres, thetaz_centres)
         points = ActionAngle(jz=jz.ravel(), thetaz=thetaz.ravel())
-        density = self.density(points).reshape(jz.shape)
-        return ModelGrid(density=density, first_edges=first_edges, second_edges=second_edges, point_type=self.point_type)
+        density = self.density(points)
+        if selection is not None:
+            density = density * selection_probabilities(selection, points)
+        return ModelGrid(
+            density=density.reshape(jz.shape),
+            first_edges=first_edges,
+            second_edges=second_edges,
+            point_type=self.point_type,
+        )
 
     def _phase(self, jz: onp.Array1D[np.float64]) -> onp.Array1D[np.float64]:
         """Compute the angle of peak density at each vertical action.
@@ -311,7 +329,13 @@ class Frankel:
         return 1.0 + self.amplitude * np.cos(psi)
 
     def sample(
-        self, num_particles: int, *, rng: np.random.Generator | int | None = None, max_retries: int | None = None
+        self,
+        num_particles: int,
+        *,
+        rng: np.random.Generator | int | None = None,
+        max_retries: int | None = None,
+        selection: Selection[ActionAngle] | None = None,
+        max_selection_batches: int | None = 1_000,
     ) -> ParticleCatalogue[ActionAngle]:
         """Sample particles from the model.
 
@@ -324,6 +348,11 @@ class Frankel:
         max_retries : int | None
             The maximum number of proposal batches, including the initial batch.
             If `None` is given, the number of batches is unlimited.
+        selection : Selection[ActionAngle] or None
+            The optional selection applied to complete intrinsic draws.
+        max_selection_batches : int or None
+            The limit on batches of intrinsic draws when selection is supplied.
+            If `None` is given, the number of batches is unlimited.
 
         Returns
         -------
@@ -333,9 +362,39 @@ class Frankel:
         """
         if max_retries is not None:
             validate_nonnegative("max_retries", max_retries)
-        _rng: np.random.Generator = rng if isinstance(rng, np.random.Generator) else np.random.default_rng(rng)
+        generator = np.random.default_rng(rng)
+        if selection is None:
+            points = self._sample_intrinsic(num_particles, rng=generator, max_retries=max_retries)
+        else:
+            points = sample_selected(
+                num_particles,
+                rng=generator,
+                point_type=self.point_type,
+                draw_intrinsic=lambda count: self._sample_intrinsic(count, rng=generator, max_retries=max_retries),
+                selection=selection,
+                max_selection_batches=max_selection_batches,
+            )
+        return ParticleCatalogue(points=points)
 
-        jz: onp.Array1D[np.float64] = self.background.sample(num_particles, rng=_rng)
+    def _sample_intrinsic(self, num_particles: int, *, rng: np.random.Generator, max_retries: int | None) -> ActionAngle:
+        """Draw complete action-angle points from the intrinsic model.
+
+        Parameters
+        ----------
+        num_particles : int
+            The number of particles to draw.
+        rng : Generator
+            The random number generator.
+        max_retries : int or None
+            The maximum number of angle proposal batches, or None for unlimited batches.
+
+        Returns
+        -------
+        points : ActionAngle
+            The sampled actions and angles.
+
+        """
+        jz: onp.Array1D[np.float64] = self.background.sample(num_particles, rng=rng)
         psi: onp.Array1D[np.float64] = np.empty(num_particles, dtype=np.float64)
 
         phase = self._phase(jz)
@@ -347,11 +406,11 @@ class Frankel:
             if max_retries is not None and num_trials >= max_retries:
                 msg = f"Accepted {num_particles - remaining.size} of {num_particles} angles after {num_trials} trials."
                 raise RuntimeError(msg)
-            proposal = _rng.uniform(0.0, 2 * np.pi, size=remaining.size)
+            proposal = rng.uniform(0.0, 2 * np.pi, size=remaining.size)
 
             probability = self._modulation(proposal) / (1.0 + self.amplitude)
 
-            accepted = _rng.random(remaining.size) < probability
+            accepted = rng.random(remaining.size) < probability
 
             psi[remaining[accepted]] = proposal[accepted]
             remaining = remaining[~accepted]
@@ -359,7 +418,7 @@ class Frankel:
 
         thetaz = np.mod(psi + phase, 2.0 * np.pi)
 
-        return ParticleCatalogue(points=ActionAngle(jz=jz, thetaz=thetaz))
+        return ActionAngle(jz=jz, thetaz=thetaz)
 
 
 def _frequencies(relation: FrequencyRelation, jz: onp.Array1D[np.float64]) -> onp.Array1D[np.float64]:
