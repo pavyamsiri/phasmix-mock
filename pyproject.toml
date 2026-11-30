@@ -11,9 +11,7 @@ dependencies = [
     "numpy>=2.4.4",
     "optype[numpy]>=0.17.0",
     "scipy>=1.17.1",
-    "scipy-stubs>=1.17.1.4",
     "strictyaml>=1.7.3",
-    "strictyaml-stubs",
 ]
 
 [build-system]
@@ -30,4 +28,6 @@ strictyaml-stubs = { git = "https://github.com/pavyamsiri/strictyaml-stubs.git" 
 dev = [
     "matplotlib>=3.10.9",
     "pytest>=9.1.1",
+    "scipy-stubs>=1.17.1.4",
+    "strictyaml-stubs",
 ]

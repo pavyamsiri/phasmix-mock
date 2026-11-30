@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 
 [[package]]
@@ -325,15 +325,15 @@ dependencies = [
     { name = "numpy" },
     { name = "optype", extra = ["numpy"] },
     { name = "scipy" },
-    { name = "scipy-stubs" },
     { name = "strictyaml" },
-    { name = "strictyaml-stubs" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "matplotlib" },
     { name = "pytest" },
+    { name = "scipy-stubs" },
+    { name = "strictyaml-stubs" },
 ]
 
 [package.metadata]
@@ -341,15 +341,15 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.4.4" },
     { name = "optype", extras = ["numpy"], specifier = ">=0.17.0" },
     { name = "scipy", specifier = ">=1.17.1" },
-    { name = "scipy-stubs", specifier = ">=1.17.1.4" },
     { name = "strictyaml", specifier = ">=1.7.3" },
-    { name = "strictyaml-stubs", git = "https://github.com/pavyamsiri/strictyaml-stubs.git" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "matplotlib", specifier = ">=3.10.9" },
     { name = "pytest", specifier = ">=9.1.1" },
+    { name = "scipy-stubs", specifier = ">=1.17.1.4" },
+    { name = "strictyaml-stubs", git = "https://github.com/pavyamsiri/strictyaml-stubs.git" },
 ]
 
 [[package]]
