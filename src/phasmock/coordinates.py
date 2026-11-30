@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+
+import numpy as np
 
 if TYPE_CHECKING:
     from typing import Final
 
-    import numpy as np
     from optype import numpy as onp
 
-__all__: Final[list[str]] = []
+__all__: Final[list[str]] = ["ActionAngle", "ActionCartesian", "FrequencyAngle", "ZVz"]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -26,6 +28,12 @@ class ZVz:
         The vertical velocity Vz.
 
     """
+
+    def __post_init__(self) -> None:
+        """Validate fields."""
+        _validate_same_shape(self)
+        _validate_finite("z", self.z)
+        _validate_finite("vz", self.vz)
 
     z: onp.Array1D[np.float64]
     vz: onp.Array1D[np.float64]
@@ -47,6 +55,33 @@ class ActionAngle:
     jz: onp.Array1D[np.float64]
     thetaz: onp.Array1D[np.float64]
 
+    def __post_init__(self) -> None:
+        """Validate fields."""
+        _validate_same_shape(self)
+        _validate_nonnegative("jz", self.jz)
+        _validate_finite("thetaz", self.thetaz)
+
+    @staticmethod
+    def to_cartesian(points: ActionAngle) -> ActionCartesian:
+        """Convert vertical action-angle coordinates to its Cartesian representation.
+
+        Parameters
+        ----------
+        points : ActionAngle
+            The action-angle coordinates.
+
+        Returns
+        -------
+        cartesian_points : ActionCartesian
+            The transformed points.
+
+        """
+        radius = np.sqrt(points.jz)
+        return ActionCartesian(
+            xz=radius * np.cos(points.thetaz),
+            yz=radius * np.sin(points.thetaz),
+        )
+
 
 @dataclass(frozen=True, kw_only=True)
 class ActionCartesian:
@@ -64,19 +99,149 @@ class ActionCartesian:
     xz: onp.Array1D[np.float64]
     yz: onp.Array1D[np.float64]
 
+    def __post_init__(self) -> None:
+        """Validate fields."""
+        _validate_same_shape(self)
+        _validate_finite("xz", self.xz)
+        _validate_finite("yz", self.yz)
+
+    @staticmethod
+    def to_action_angle(points: ActionCartesian) -> ActionAngle:
+        """Convert Cartesian vertical action-angle coordinates to its actions and angles.
+
+        Parameters
+        ----------
+        points : ActionCartesian
+            The Cartesian representation of the action-angle coordinates.
+
+        Returns
+        -------
+        action_angles : ActionAngles
+            The transformed points.
+
+        """
+        jz = np.square(points.xz) + np.square(points.yz)
+        thetaz = np.arctan2(points.yz, points.xz)
+        return ActionAngle(jz=jz, thetaz=thetaz)
+
 
 @dataclass(frozen=True, kw_only=True)
 class FrequencyAngle:
     """Points in the vertical frequency-angle Omegaz-thetaz plane.
 
+    The action Jz is also included.
+
     Attributes
     ----------
     omegaz : Array1D[f64]
         The vertical frequency Omegaz.
+    jz : Array1D[f64]
+        The vertical action Jz.
     thetaz : Array1D[f64]
         The vertical conjugate angle thetaz.
 
     """
 
     omegaz: onp.Array1D[np.float64]
+    jz: onp.Array1D[np.float64]
     thetaz: onp.Array1D[np.float64]
+
+    def __post_init__(self) -> None:
+        """Validate fields."""
+        _validate_same_shape(self)
+        _validate_positive("omegaz", self.omegaz)
+        _validate_nonnegative("jz", self.jz)
+        _validate_finite("thetaz", self.thetaz)
+
+    @staticmethod
+    def to_harmonic_zvz(points: FrequencyAngle) -> ZVz:
+        """Convert frequencies and angles to z-Vz via a simple harmonic motion approximation.
+
+        Parameters
+        ----------
+        points : FrequencyAngle
+            The points in frequency-angle space.
+
+        Returns
+        -------
+        transformed_points : ZVz
+            The points in the vertical z-Vz plane.
+
+        """
+        z = np.sqrt(2.0 * points.jz / points.omegaz) * np.sin(points.thetaz)
+        vz = np.sqrt(2.0 * points.jz * points.omegaz) * np.cos(points.thetaz)
+        return ZVz(z=z, vz=vz)
+
+
+def _validate_positive(name: str, values: onp.Array1D[np.float64]) -> None:
+    """Validate that `name` has only positive `values`.
+
+    Parameters
+    ----------
+    name : str
+        The name of the values.
+    values : Array1D[f64]
+        The values to test.
+
+    """
+    valid = values > 0.0
+    if np.count_nonzero(valid) != values.size:
+        msg = f"{name} must all be positive!"
+        raise ValueError(msg)
+
+
+def _validate_nonnegative(name: str, values: onp.Array1D[np.float64]) -> None:
+    """Validate that `name` has only non-negative `values`.
+
+    Parameters
+    ----------
+    name : str
+        The name of the values.
+    values : Array1D[f64]
+        The values to test.
+
+    """
+    valid = values >= 0.0
+    if np.count_nonzero(valid) != values.size:
+        msg = f"{name} must all be non-negative!"
+        raise ValueError(msg)
+
+
+def _validate_finite(name: str, values: onp.Array1D[np.float64]) -> None:
+    """Validate that `name` has only finite values.
+
+    Parameters
+    ----------
+    name : str
+        The name of the values.
+    values : Array1D[f64]
+        The values to test.
+
+    """
+    valid = np.isfinite(values)
+    if np.count_nonzero(valid) != values.size:
+        msg = f"{name} must all be finite!"
+        raise ValueError(msg)
+
+
+def _validate_same_shape(points: ZVz | ActionAngle | ActionCartesian | FrequencyAngle) -> None:
+    """Validate that all attributes (assumed to be arrays) have the same shape.
+
+    Parameters
+    ----------
+    points : ZVz, ActionAngle, ActionCartesian, FrequencyAngle
+        The points which is an instance of one of the four classes.
+
+    """
+    first, *rest = dataclasses.fields(points)
+    expected = getattr(points, first.name).shape
+
+    if len(expected) != 1:
+        msg = f"{first.name} must be 1D!"
+        raise ValueError(msg)
+
+    for field in rest:
+        actual = getattr(points, field.name).shape
+        if actual != expected:
+            msg = f"{field.name} has shape {actual}, expected {expected} to match {first.name}"
+            raise ValueError(msg)
