@@ -106,6 +106,23 @@ class AlinderSpiral:
         """float: The upper modulation bound."""
         return 1.0 + self.alpha
 
+    def model_phase(self, *, r_test: float = 0.5) -> float:
+        """Calculate the model phase/orientation of the spiral at the given phase radius.
+
+        Parameters
+        ----------
+        r_test : float
+            The test radius.
+
+        Returns
+        -------
+        orientation : float
+            The model phase in radians.
+
+        """
+        phase = float(_spiral_phase(self, np.array([r_test]))[0])
+        return phase + self.theta0
+
 
 def _amplitude_at_radius(arm: AlinderSpiral, radius: onp.Array1D[np.float64]) -> onp.Array1D[np.float64]:
     """Evaluate the modulation amplitude after radial flattening.
