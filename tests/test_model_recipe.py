@@ -127,6 +127,23 @@ def test_sampler_grid_mismatch(tmp_path: Path, sampler: str, grid: str) -> None:
         _ = load_recipe(source)
 
 
+def test_uniform_grid_edges_round_trip(tmp_path: Path) -> None:
+    """Uniform and explicit edges produce identical seeded catalogues."""
+    header = "format: phasmix\nversion: 2\nsampler: grid-jitter-v2\n" + ACTION_MODEL + SAMPLING
+    source = tmp_path / "grid.yaml"
+    _ = source.write_text(header + GRID, encoding="utf-8")
+    expected = load_recipe(source).generate().points
+
+    compact = GRID.replace("  - 0.0\n  - 0.5\n  - 1.0\n", "    min: 0.0\n    max: 1.0\n    bins: 2\n")
+    _ = source.write_text(header + compact, encoding="utf-8")
+    recipe = load_recipe(source)
+    recipe.save_yaml(source)
+    assert "bins: 2" in source.read_text(encoding="utf-8")
+    actual = load_recipe(source).generate().points
+    np.testing.assert_array_equal(actual.first_axis(), expected.first_axis())
+    np.testing.assert_array_equal(actual.second_axis(), expected.second_axis())
+
+
 def test_version_one_rejected(tmp_path: Path) -> None:
     """Report the unsupported recipe version before validating model fields."""
     source = tmp_path / "v1.yaml"

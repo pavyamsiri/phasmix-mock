@@ -107,9 +107,18 @@ class _ModelSampling(_Sampling):
     max_selection_batches: NotRequired[int | Literal["unlimited"]]
 
 
+class _UniformBins(TypedDict):
+    min: float
+    max: float
+    bins: int
+
+
+type GridEdges = list[float] | _UniformBins
+
+
 class _ModelGrid(TypedDict):
-    first_edges: list[float]
-    second_edges: list[float]
+    first_edges: GridEdges
+    second_edges: GridEdges
 
 
 class _ModelRecipeBase(TypedDict):
@@ -134,4 +143,4 @@ class _GridRecipe(_ModelRecipeBase):
 type ModelRecipeData = _ContinuousRecipe | _GridRecipe
 
 
-__all__: Final[list[str]] = ["ModelRecipeData", "SelectionData", "SpiralData"]
+__all__: Final[list[str]] = ["GridEdges", "ModelRecipeData", "SelectionData", "SpiralData"]

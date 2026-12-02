@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 
-from phasmock._validation import validate_finite, validate_nonnegative
+from phasmock._validation import validate_finite, validate_nonnegative, validate_positive
 from phasmock.models import (
     ActionAngle,
     ActionAngleTransforms,
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
     from optype import numpy as onp
 
-    from phasmock._recipe_types import ModelRecipeData, SelectionData, SpiralData
+    from phasmock._recipe_types import GridEdges, ModelRecipeData, SelectionData, SpiralData
     from phasmock.coordinates import Points, ZVz
     from phasmock.models import ModelGrid, ParticleCatalogue, Selection
 
@@ -109,8 +109,8 @@ def _generator[P: Points](
     validate_nonnegative("sampling count", count)
     if data["sampler"] == "grid-jitter-v2":
         grid = model.on_grid(
-            np.asarray(data["grid"]["first_edges"], dtype=np.float64),
-            np.asarray(data["grid"]["second_edges"], dtype=np.float64),
+            _grid_edges("first_edges", data["grid"]["first_edges"]),
+            _grid_edges("second_edges", data["grid"]["second_edges"]),
             selection=selection,
         )
         return lambda rng: grid.sample(count, rng=rng)
@@ -130,8 +130,19 @@ def _batch_limit(name: str, value: int | Literal["unlimited"]) -> int | None:
     return value
 
 
+def _grid_edges(name: str, edges: GridEdges) -> onp.Array1D[np.float64]:
+    """Expand a uniform bin specification or convert explicit edges."""
+    if isinstance(edges, list):
+        return np.asarray(edges, dtype=np.float64)
+
+    lower, upper = _bounds(name, [edges["min"], edges["max"]])
+    bins = edges["bins"]
+    validate_positive(f"{name} bins", bins)
+    return np.linspace(lower, upper, bins + 1, dtype=np.float64)
+
+
 def _bounds(name: str, edges: list[float]) -> tuple[float, float]:
-    """Validate the lower and upper bounds of a selection axis."""
+    """Validate the lower and upper bounds of an axis."""
     lower, upper = edges
     validate_finite(name, lower)
     validate_finite(name, upper)

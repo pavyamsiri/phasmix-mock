@@ -136,9 +136,10 @@ def model_recipe_schema(sampler: Literal["continuous-v2", "grid-jitter-v2"]) -> 
         sampling[strictyaml.Optional("max_selection_batches")] = limit
         fields["sampling"] = strictyaml.Map(sampling)
     else:
-        fields["grid"] = strictyaml.Map(
-            {"first_edges": strictyaml.Seq(strictyaml.Float()), "second_edges": strictyaml.Seq(strictyaml.Float())}
+        edges = strictyaml.Seq(strictyaml.Float()) | strictyaml.Map(
+            {"min": strictyaml.Float(), "max": strictyaml.Float(), "bins": strictyaml.Int()}
         )
+        fields["grid"] = strictyaml.Map({"first_edges": edges, "second_edges": edges})
     return strictyaml.Map(fields)
 
 

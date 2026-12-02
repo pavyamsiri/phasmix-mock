@@ -37,9 +37,25 @@ is reached before the requested count is filled.
 `grid-jitter-v2` evaluates the density and any selection at cell centres.
 It chooses cells in proportion to the resulting density times cell area and
 draws points uniformly within them. Selection therefore applies to the cell
-centre, and a jittered point can cross a selection boundary. Each edge list
-must contain at least two finite, strictly increasing values. Unequal
-spacing is supported.
+centre, and a jittered point can cross a selection boundary.
+
+For each axis, use an explicit list of at least two finite, strictly increasing
+edges for custom spacing, or a mapping with `min`, `max`, and `bins` for equal
+spacing. The mapping requires finite bounds with `min < max` and a positive
+integer bin count. It generates `bins + 1` edges, including both endpoints.
+You can mix the two forms in one grid.
+
+```yaml
+grid:
+  first_edges:
+    min: -1.0
+    max: 1.0
+    bins: 100
+  second_edges:
+    min: -40.0
+    max: 60.0
+    bins: 100
+```
 
 | Model | `first_edges` | `second_edges` |
 | --- | --- | --- |
